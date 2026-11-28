@@ -133,13 +133,14 @@ select,.btn{background:var(--rail-2);border:1px solid var(--line);border-radius:
 .seat .row2{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:16px}
 .seat .fan{display:flex;height:16px}
 .seat .fan i{width:11px;height:16px;border-radius:2px;background:repeating-linear-gradient(45deg,#7a2a24 0 3px,#8f3a30 3px 6px);border:1px solid var(--card);margin-right:-5px}
-.tp{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--brass);font-weight:700;font-variant-numeric:tabular-nums}
+.seat .row2{flex-wrap:wrap}
+.tp{white-space:nowrap;display:flex;align-items:center;gap:3px;font-size:11px;color:var(--brass);font-weight:700;font-variant-numeric:tabular-nums}
 .tp .stack{position:relative;width:14px;height:18px}
 .tp .stack:empty{display:none}
 .tp .stack i{position:absolute;width:12px;height:16px;border-radius:2px;background:var(--card);border:1px solid var(--card-edge);box-shadow:0 1px 1px rgba(0,0,0,.3)}
 .seat .bubble{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);white-space:nowrap;font-size:11px;padding:2px 7px;max-width:none;z-index:3;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .seat.bottom .bubble{bottom:auto;top:calc(100% + 4px)}
-@media (max-width:700px){.felt{aspect-ratio:10/12;border-radius:46%}}
+@media (max-width:700px){.felt{aspect-ratio:10/12;border-radius:46%}.seat .fan i{width:8px;height:13px;margin-right:-4px}.seat .fan{height:13px}}
 @media (min-width:701px){.felt{max-height:62vh;min-height:380px}}
 .me{margin-top:4px}
 
@@ -190,6 +191,8 @@ button.card:disabled{cursor:default}
 .modal{position:fixed;inset:0;background:rgba(5,10,9,.72);display:grid;place-items:center;z-index:20;padding:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .modal.top{position:absolute;place-items:start center;min-height:100%}
 .sheet{background:var(--rail-2);border:1px solid var(--line);border-radius:18px;padding:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.sheet.inline{max-width:none;box-shadow:none;max-height:none;overflow:visible;flex-basis:100%;padding:14px}
+.sheet.inline h2{font-size:20px}
 .sheet h2{font-family:var(--display);font-weight:800;font-size:26px;margin:0 0 6px;text-wrap:balance}
 .sheet p{color:var(--muted);margin:0 0 12px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -460,7 +463,7 @@ async function runHand(){
   G.handNo++;
   const deck=shuffle(newDeck());
   for(const p of G.players){p.hand=deck.splice(0,HAND_SIZE);p.bid=null;p.mode=null;p.tricks=0;p.bidCount=0;p.say='';p.gain=null;}
-  G.trump=null;G.suitor=null;G.firstBidder=null;G.suitPile=[];G.suitHigh=null;G.suitHighP=null;G.trick=[];G.trickNo=0;G.lastTrick=null;
+  G.trump=null;G.suitor=null;G.firstBidder=null;G.trickWinner=null;G.suitPile=[];G.suitHigh=null;G.suitHighP=null;G.trick=[];G.trickNo=0;G.lastTrick=null;
   sortHands();
   G.phase='suiting';
   if(!HEADLESS&&animOK())await dealAnimation();
@@ -469,6 +472,7 @@ async function runHand(){
   let turn=left(G.dealer),passes=0;
   while(true){
     if(G.suitHighP!==null&&passes>=G.n-1)break;
+    if(G.suitHigh&&G.suitHigh.s==='C'&&G.suitHigh.r===2)break; // nothing beats the 2♣, so the round ends at once
     if(G.suitHighP===null&&passes>=G.n)break;
     const p=G.players[turn];G.turn=turn;render();
     const legal=p.hand.filter(c=>canSuitBid(c,G.suitHigh));
@@ -545,13 +549,17 @@ async function runHand(){
     log(`${G.players[w].name} ${V(G.players[w],'takes','take')} trick ${G.trickNo} with ${cardName(G.trick.find(x=>x.p===w).card)}.`);
     render();
     await pause(HEADLESS?0:G.speed*1.5+(G.mode==='learning'?900:400));
+    if(!G.players.some(p=>p.hand.length))break; // the last trick stays on the table until Next hand
     if(!HEADLESS&&animOK()){sweepTrick(w);await pause(420);}
     G.lastTrick={plays:G.trick,winner:w};G.trickWinner=null;G.trick=[];leader=w;
   }
   // Score
   for(const p of G.players){p.gain=scoreHand(p.bid,p.mode,p.tricks);p.score+=p.gain;}
   G.phase='handEnd';G.turn=null;render();
-  if(G.players.some(p=>p.human))await ask('handEnd');
+  // The game-winning hand goes straight to the final results; otherwise wait for Next hand.
+  const max=Math.max(...G.players.map(p=>p.score));
+  const over=max>=TARGET&&G.players.filter(p=>p.score===max).length===1;
+  if(!over&&G.players.some(p=>p.human))await ask('handEnd');
   return true;
 }
 
@@ -616,7 +624,7 @@ function statusText(){
 
 // Seat geometry: you sit at the bottom; play passes to your left, which is clockwise on screen.
 function seatAngle(i){const me=Math.max(0,G.players.findIndex(p=>p.human));const k=(i-me+G.n)%G.n;return k*2*Math.PI/G.n;}
-function ringPos(i,rx,ry){const a=seatAngle(i);return {x:50-rx*Math.sin(a),y:50+ry*Math.cos(a)};}
+function ringPos(i,rx,ry,da){const a=seatAngle(i)+(da||0);return {x:50-rx*Math.sin(a),y:50+ry*Math.cos(a)};}
 function tilt(c){return ((c.r*7+'SHCD'.indexOf(c.s)*13)%13)-6;}
 function renderSeat(p,i){
   const tags=[];
@@ -667,7 +675,7 @@ function render(){
   $('slots').innerHTML=slots;
   // The undealt stock sits in front of the dealer
   if(me&&G.phase!=='setup'){
-    const pos=ringPos(G.dealer,9,9);
+    const pos=ringPos(G.dealer,29,27,Math.PI/G.n);
     const left=G.dealing?G.stockCount:52-HAND_SIZE*G.n;
     $('stock').style.left=pos.x+'%';$('stock').style.top=pos.y+'%';
     let st='';for(let k=0;k<Math.min(5,Math.ceil(left/6));k++)st+=`<div class="card back" style="transform:translate(${k*1.5}px,${-k*1.5}px)"></div>`;
@@ -813,6 +821,8 @@ function renderModal(){
       h=`<h2>Hand ${G.handNo} scored</h2><p>${G.trump==='NT'?'No trump':SNAME[G.trump]+' were trump'}${G.suitor!=null?', called by '+esc(G.players[G.suitor].name):', since nobody suited'}.</p>${tbl}${tie}<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-act="next">Next hand</button></div>`;
     }
   }
+  // Hand results sit under the table so the last trick stays in view.
+  if(pt==='handEnd'&&G.phase!=='over'){$('actions').innerHTML=`<div class="sheet inline">${h}</div>`;h='';}
   if(h){
     const focusId=document.activeElement&&document.activeElement.id;
     const key=G.phase+pt+ui.players+ui.away+G.mode;
