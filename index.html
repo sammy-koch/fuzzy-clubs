@@ -129,6 +129,13 @@ button.card.legal{box-shadow:0 0 0 2px var(--brass),0 4px 10px rgba(0,0,0,.4)}
 .hint b{color:var(--brass)}
 .hint .w{color:var(--good);font-weight:700}.hint .l{color:var(--bad);font-weight:700}
 button.card.dim{opacity:.45;cursor:default}
+button.card.playable:hover{transform:translateY(-8px)}
+.card.back{background:repeating-linear-gradient(45deg,#7a2a24 0 5px,#8f3a30 5px 10px);border:2px solid var(--card)}
+.fly{position:fixed;z-index:30;pointer-events:none;margin:0}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.card.shake{animation:shake .25s 2}
+.nudge{color:var(--bad);font-size:13px;font-weight:700}
+body.playing .panel.rank{display:none}
 button.card:disabled{cursor:default}
 
 /* Rail */
@@ -427,6 +434,7 @@ async function runHand(){
   G.trump=null;G.suitor=null;G.firstBidder=null;G.suitPile=[];G.suitHigh=null;G.suitHighP=null;G.trick=[];G.trickNo=0;G.lastTrick=null;
   sortHands();
   G.phase='suiting';
+  if(!HEADLESS&&animOK())await dealAnimation();
   log(`Hand ${G.handNo}. ${G.players[G.dealer].name} deals 7 each.`);
   // Phase 1: suiting round
   let turn=left(G.dealer),passes=0;
@@ -436,10 +444,10 @@ async function runHand(){
     const p=G.players[turn];G.turn=turn;render();
     const legal=p.hand.filter(c=>canSuitBid(c,G.suitHigh));
     let choice=null;
-    if(p.human){if(legal.length)choice=await ask('suit',{legal});else await pause(Math.max(G.speed,500));}
+    if(p.human)choice=await ask('suit',{legal});
     else{await pause(G.speed);choice=botSuitBid(G,p);}
     if(choice){
-      removeCard(p,choice);G.suitPile.push({p:turn,card:choice});G.suitHigh=choice;G.suitHighP=turn;p.bidCount++;passes=0;
+      removeCard(p,choice);G.suitPile.push({p:turn,card:choice});G.anim={p:turn,from:p.human?ui.fromRect:null};G.suitHigh=choice;G.suitHighP=turn;p.bidCount++;passes=0;
       say(p,`Suits with ${cardName(choice)}`);log(`${p.name} ${V(p,'suits','suit')} with ${cardName(choice)}.`);
     }else{
       passes++;say(p,legal.length?'Pass':'Pass (nothing to beat it)');log(`${p.name} ${V(p,'passes','pass')}.`);
@@ -498,7 +506,7 @@ async function runHand(){
         if(p.human)c=await ask('play',{legal});
         else{await pause(G.speed);c=botPlay(G,cur,legal,led);}
         if(!legal.some(x=>sameCard(x,c)))throw new Error('illegal play '+cardName(c));
-        removeCard(p,c);G.trick.push({p:cur,card:c});
+        removeCard(p,c);G.trick.push({p:cur,card:c});G.anim={p:cur,from:p.human?ui.fromRect:null};
       }
       cur=left(cur);
     }
@@ -507,6 +515,7 @@ async function runHand(){
     log(`${G.players[w].name} ${V(G.players[w],'takes','take')} trick ${G.trickNo} with ${cardName(G.trick.find(x=>x.p===w).card)}.`);
     render();
     await pause(HEADLESS?0:G.speed*1.5+(G.mode==='learning'?900:400));
+    if(!HEADLESS&&animOK()){sweepTrick(w);await pause(420);}
     G.lastTrick={plays:G.trick,winner:w};G.trickWinner=null;G.trick=[];leader=w;
   }
   // Score
@@ -561,7 +570,7 @@ function statusText(){
   switch(G.phase){
     case 'setup':return 'Pull up a chair.';
     case 'suiting':
-      if(you)return pending&&pending.type==='suit'?(G.suitHigh?`Beat the ${cardName(G.suitHigh)} to become Suitor, or pass.`:'Play a club or a Jack to bid for trump, or pass.'):'Nothing you hold beats it. Passing.';
+      if(you)return G.mode!=='learning'?'Your turn to suit.':(G.suitHigh?`Beat the ${cardName(G.suitHigh)} to become Suitor, or pass.`:'Play a club or a Jack to bid for trump, or pass.');
       return `Suiting round. ${turnP?turnP.name+' is thinking.':''}`;
     case 'trump':return you?'You are the Suitor. Call trump.':`${turnP.name} is the Suitor and is calling trump.`;
     case 'bidding':return you?'How many tricks will you take?':`${turnP.name} is bidding.`;
@@ -581,11 +590,12 @@ function renderSeat(p,i){
   if(i===G.firstBidder)tags.push('<span class="chip ghost">First bidder</span>');
   const bid=p.bid!=null?`<span>Bid <b>${p.bid} ${p.mode}</b></span>`:'';
   const tricks=G.phase==='play'||G.phase==='handEnd'?`<span>Won <b>${p.tricks}</b></span>`:'';
-  const backs=p.hand.map(()=>'<i></i>').join('');
-  return `<div class="seat ${G.turn===i?'turn':''}">
+  const shown=G.dealing?p.shown:p.hand.length;
+  const backs='<i></i>'.repeat(shown);
+  return `<div class="seat ${G.turn===i?'turn':''}" data-seat="${i}">
     <div class="nm"><span class="n">${esc(p.name)}</span>${tags.join('')}</div>
     <div class="backs" aria-label="${p.hand.length} cards">${backs}</div>
-    <div class="meta"><span class="cnt">Cards <b>${p.hand.length}</b></span><span>Score <b>${p.score}</b></span>${bid}${tricks}</div>
+    <div class="meta"><span class="cnt">Cards <b>${shown}</b></span><span>Score <b>${p.score}</b></span>${bid}${tricks}</div>
     <div class="bubble">${esc(p.say||'')}</div></div>`;
 }
 
@@ -612,12 +622,11 @@ function render(){
     pile=G.suitPile.map((x,j)=>`<div class="played ${j===G.suitPile.length-1?'high':'old'}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
     if(!pile)pile='<span class="note">Suiting bids land here. Clubs 3 to A, then any off Jack, then J♣, then 2♣.</span>';
   }else if(G.phase==='play'||G.phase==='handEnd'){
-    const tr=G.trick.length?G.trick:(G.lastTrick?G.lastTrick.plays:[]);
-    const w=G.trick.length?G.trickWinner:(G.lastTrick?G.lastTrick.winner:null);
-    const old=!G.trick.length;
-    pile=tr.map(x=>`<div class="played ${x.p===w&&(G.trickWinner!=null||old)?'win':''} ${old?'old':''}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
+    const w=G.trickWinner;
+    pile=G.trick.map(x=>`<div class="played ${x.p===w?'win':''}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
   }
   $('pile').innerHTML=pile;
+  if(G.anim){const a=G.anim;G.anim=null;const els=$('pile').querySelectorAll('.played .card');if(els.length&&animOK())flyFrom(els[els.length-1],a.from||seatRect(a.p),!a.from);}
   // Me
   if(me){
     const tags=[];
@@ -637,8 +646,10 @@ function render(){
       const bestP=G.trick.reduce((a,x)=>power(x.card,G.trump,led)>power(a.card,G.trump,led)?x:a);
       hints={led,bestP,list:legal.map(c=>({c,...explain(c,bestP.card,G.trump,led)}))};
     }
-    $('hand').innerHTML=me.hand.map(c=>{
+    const hand=G.dealing?me.hand.slice(0,me.shown):me.hand;
+    $('hand').innerHTML=hand.map(c=>{
       const isLegal=legal&&legal.some(x=>sameCard(x,c));
+      if(!learn)return cardHTML(c,{button:true,cls:legal?'playable':'',disabled:!legal});
       const h=hints&&isLegal?hints.list.find(x=>sameCard(x.c,c)):null;
       return cardHTML(c,{button:true,role:true,cls:legal?(isLegal?'legal':'dim'):'',disabled:!isLegal,tag:h?(h.win?'Win':'Lose'):''});
     }).join('');
@@ -651,7 +662,7 @@ function render(){
     // Actions
     let act='';
     if(pt==='suit'){
-      act=`<span class="lbl">Tap a glowing card to bid it (it leaves your hand).</span><button class="btn" type="button" data-act="pass">Pass</button>`;
+      act=`<span class="lbl">${learn?(legal.length?'Tap a glowing card to bid it (it leaves your hand).':'Nothing you hold can beat the current bid.'):'Bid a card or pass.'}</span><button class="btn" type="button" data-act="pass">Pass</button>`;
       if(learn){
         const lines=[G.suitHigh?`To beat the ${cardName(G.suitHigh)} you need ${suitBidValue(G.suitHigh)>=80?(G.suitHigh.s==='C'?'the 2♣':'the J♣ or 2♣'):'a higher club, any Jack, or the 2♣'}.`:'Any club (3 to A), any Jack, or the 2♣ can open.',
           'A club lets you call any suit. A Jack forces its own suit. The 2♣ can also call no trump.',
@@ -674,7 +685,7 @@ function render(){
       }
     }
     else if(pt==='play'){
-      act=`<span class="lbl">${G.trick.length?'Tap a glowing card to play it.':'Tap any card to lead.'}</span>`;
+      act=`<span class="lbl">${learn?(G.trick.length?'Tap a glowing card to play it.':'Tap any card to lead.'):'Your play.'}</span>`;
       if(learn){
         const lines=[goal()];
         if(hints){
@@ -699,6 +710,7 @@ function render(){
       }
     }
     else if(G.phase==='play'&&G.turn!==meIdx&&!me.hand.length)act='<span class="lbl">You are out of cards for this hand. Watch the rest play out.</span>';
+    if(ui.nudge&&(pt==='suit'||pt==='play'))act+=`<span class="nudge">${ui.nudge}</span>`;
     $('actions').innerHTML=act;
     // Hints sit under the hand so your cards stay near the top of the screen.
     const hb=$('actions').querySelector('.hint');$('hintbox').innerHTML='';if(hb)$('hintbox').appendChild(hb);
@@ -746,6 +758,7 @@ function renderModal(){
     h=`<h2>Fuzzy Clubs</h2><p>A trick-taking game for 3 to 7. Bid cards for trump, call how many tricks you will take, then try to land it. Exact bids score 7, fuzzy bids within one score 3.</p>
       <label class="field" for="pname"><span>Your name</span><input type="text" id="pname" maxlength="20" placeholder="You" value="${esc(ui.name)}"></label>
       <div class="field"><span>Players at the table</span><div class="seg">${seg}</div><small class="note">You plus ${ui.players-1} computer opponent${ui.players>2?'s':''}. One deck, 7 cards each.</small></div>
+      <div class="field"><span>Mode</span><div class="seg"><button type="button" data-gm="learning" aria-pressed="${G.mode==='learning'}">Learning</button><button type="button" data-gm="playing" aria-pressed="${G.mode==='playing'}">Playing</button></div><small class="note">${G.mode==='learning'?'Slower bots, card labels and tips on every play.':'No hints or highlights. You can switch any time from the top bar.'}</small></div>
       <button class="btn primary" type="button" data-act="start">Deal me in</button>`;
   }else if(pt==='handEnd'||G.phase==='over'){
     const rows=G.players.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${p.bid} ${p.mode}</td><td class="num">${p.tricks}</td><td class="num ${p.gain>0?'gain-pos':'gain-zero'}">${p.gain>0?'+'+p.gain:'0'}</td><td class="num"><b>${p.score}</b></td></tr>`).join('');
@@ -761,7 +774,7 @@ function renderModal(){
   }
   if(h){
     const focusId=document.activeElement&&document.activeElement.id;
-    const key=G.phase+pt+ui.players+ui.away;
+    const key=G.phase+pt+ui.players+ui.away+G.mode;
     const small=window.innerWidth<=700;
     m.classList.toggle('top',small);
     if(s.dataset.key!==key){s.innerHTML=h;s.dataset.key=key;if(small)window.scrollTo(0,0);}
@@ -770,7 +783,55 @@ function renderModal(){
   }else{m.hidden=true;s.dataset.key='';}
 }
 
-function setModeButtons(){$('mode-learning').setAttribute('aria-pressed',String(G.mode==='learning'));$('mode-playing').setAttribute('aria-pressed',String(G.mode==='playing'));}
+
+// ---- Animations ----
+function animOK(){try{return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return true;}}
+function seatRect(i){
+  const p=G.players[i];
+  if(p&&p.human)return $('hand').getBoundingClientRect();
+  const s=document.querySelector(`.seat[data-seat="${i}"]`);if(!s)return null;
+  const b=s.querySelector('.backs');const r=b&&b.getBoundingClientRect();
+  return r&&r.width>0?r:s.getBoundingClientRect();
+}
+function centerOf(r){return {x:r.left+r.width/2,y:r.top+r.height/2};}
+// Animate a card from a rectangle (a seat or the card you tapped) to where it now sits.
+function flyFrom(el,from,small){
+  if(!from||!el.animate)return;
+  const to=el.getBoundingClientRect(),a=centerOf(from),b=centerOf(to);
+  const s=small?.55:Math.min(1.3,from.width/Math.max(1,to.width));
+  el.animate([{transform:`translate(${a.x-b.x}px,${a.y-b.y}px) scale(${s})`,opacity:small?.2:1},{transform:'none',opacity:1}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'});
+}
+// Slide the finished trick toward the winner and fade it out.
+function sweepTrick(w){
+  const r=seatRect(w);if(!r)return;const c=centerOf(r);
+  $('pile').querySelectorAll('.played').forEach((el,k)=>{
+    if(!el.animate)return;const t=centerOf(el.getBoundingClientRect());
+    el.animate([{transform:'none',opacity:1},{transform:`translate(${c.x-t.x}px,${c.y-t.y}px) scale(.4)`,opacity:0}],{duration:380,delay:k*25,easing:'cubic-bezier(.5,0,.75,0)',fill:'forwards'});
+  });
+}
+// Deal 7 cards each, one at a time, starting left of the dealer.
+async function dealAnimation(){
+  G.dealing=true;for(const p of G.players)p.shown=0;render();
+  const fromR=seatRect(G.dealer);if(!fromR){G.dealing=false;return;}
+  const from=centerOf(fromR);
+  const cw=parseFloat(getComputedStyle($('hand')).getPropertyValue('--cw'))||56;
+  const gap=G.n>=6?28:40;
+  for(let k=0;k<HAND_SIZE;k++){
+    for(let j=1;j<=G.n;j++){
+      const i=(G.dealer+j)%G.n,p=G.players[i],r=seatRect(i);if(!r)continue;
+      const to=centerOf(r);
+      const el=document.createElement('div');el.className='card back fly';
+      el.style.width=cw+'px';el.style.height=cw*1.4+'px';el.style.left=(from.x-cw/2)+'px';el.style.top=(from.y-cw*.7)+'px';
+      document.body.appendChild(el);
+      const an=el.animate([{transform:'translate(0,0) rotate(-8deg) scale(.7)'},{transform:`translate(${to.x-from.x}px,${to.y-from.y}px) rotate(${(Math.random()*16-8).toFixed(1)}deg) scale(${p.human?1:.5})`}],{duration:320,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'});
+      an.onfinish=()=>{el.remove();p.shown++;render();};
+      await pause(gap);
+    }
+  }
+  await pause(380);
+  G.dealing=false;render();
+}
+function setModeButtons(){document.body.classList.toggle('playing',G.mode==='playing');$('mode-learning').setAttribute('aria-pressed',String(G.mode==='learning'));$('mode-playing').setAttribute('aria-pressed',String(G.mode==='playing'));}
 function boot(){
   $('speed').value=String(G.speed);
   if(!$('speed').value)$('speed').value='700';
@@ -799,14 +860,16 @@ function boot(){
     if(!pending)return;
     const pt=pending.type;
     if(d.act==='next'&&pt==='handEnd'){answer(true);return;}
-    if(d.act==='pass'&&pt==='suit'){answer(null);return;}
+    if(d.act==='pass'&&pt==='suit'){ui.nudge='';answer(null);return;}
     if(d.trump&&pt==='trump'){answer(d.trump);return;}
     if(d.bid!=null&&pt==='bid'){ui.bid=+d.bid;render();return;}
     if(d.mode&&pt==='bid'){ui.mode=d.mode;render();return;}
     if(d.act==='bid'&&pt==='bid'){answer({bid:ui.bid,mode:ui.mode});ui.bid=null;return;}
     if(d.card&&(pt==='suit'||pt==='play')){
       const me=G.players.find(p=>p.human);const c=findCard(me.hand,d.card);
-      if(c&&pending.legal.some(x=>sameCard(x,c)))answer(c);
+      if(!c)return;
+      if(pending.legal.some(x=>sameCard(x,c))){ui.nudge='';ui.fromRect=b.getBoundingClientRect();answer(c);}
+      else{ui.nudge=pt==='suit'?(suitBidValue(c)===null?'Only clubs and Jacks can be bid.':'That card can\'t beat the current bid.'):'You have to follow suit.';render();const el=document.querySelector(`#hand [data-card="${d.card}"]`);if(el)el.classList.add('shake');}
       return;
     }
   });
