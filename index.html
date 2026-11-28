@@ -185,6 +185,10 @@ button.card:disabled{cursor:default}
 .rank ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:5px;font-size:13px}
 .rank li b{color:var(--ink)}
 .rank p{font-size:12px;color:var(--muted);margin:8px 0 0}
+.lab code{font-size:12px;color:var(--ink)}
+.lab .toggle{margin-bottom:6px}
+.labdot{align-self:flex-end;color:var(--muted);opacity:.18;text-decoration:none;font-size:14px;padding:4px}
+.labdot:hover,.labdot:focus-visible{opacity:.8}
 .toggle{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
 
 /* Modal */
@@ -250,6 +254,13 @@ textarea{min-height:64px;resize:vertical}
       <div class="panel"><h2>Scorebook</h2><div id="scores"></div></div>
       <div class="panel rank"><h2>Card order</h2><div id="rank"></div></div>
       <div class="panel"><h2>Table talk</h2><div class="log" id="log"></div></div>
+      <div class="panel lab" id="lab" hidden>
+        <h2>Lab</h2>
+        <label class="toggle" for="lab-instant"><input type="checkbox" id="lab-instant"> Instant speed (no delays or animations)</label>
+        <label class="toggle" for="lab-auto"><input type="checkbox" id="lab-auto"> Let a bot play my seat</label>
+        <p class="note">Control the game from code through <code>window.FuzzyClubs</code>: <code>state()</code> reads the table, <code>act(move)</code> plays for you, <code>onTurn(fn)</code> calls you back on each of your turns, <code>newGame({players:5})</code> starts over. Moves: a card like <code>"QC"</code> or <code>"10H"</code>, <code>"pass"</code>, a trump like <code>"S"</code> or <code>"NT"</code>, a bid like <code>{bid:2, mode:"fuzzy"}</code>, or <code>"next"</code>. A <code>fuzzyclubs:turn</code> event also fires on window.</p>
+      </div>
+      <a class="labdot" href="#lab" aria-label="Lab" title="Lab">♣</a>
     </aside>
   </div>
 </div>
@@ -328,6 +339,34 @@ function trickWinner(plays,t){const led=effSuit(plays[0].card,t);let bi=0,bp=-1;
 function scoreHand(bid,mode,tricks){if(mode==='exact')return tricks===bid?7:0;return Math.abs(tricks-bid)<=1?3:0;}
 
 // ---- AI ----
+// Every bot gets its own personality for the game, so no two play alike and nothing is fixed.
+function makePersonality(){
+  const r=Math.random,skill=.5+r()*.45;
+  return {
+    skill,                         // 0.5 (sloppy) to 0.95 (sharp)
+    temp:.04+(1-skill)*.55,        // how loosely it picks among good options
+    slip:.02+(1-skill)*.12,        // chance of a plain mistake
+    suitAggro:r(),                 // appetite for becoming Suitor
+    shedder:r(),                   // likes bidding away cheap clubs to shorten its hand
+    bidBias:(r()-.5)*.8,           // optimism when counting tricks
+    exactLean:(r()-.5)*1.2,        // preference for exact over fuzzy
+    trumpLead:r()*.6,              // willingness to lead trump
+    style:['steady','bold','cagey'][Math.floor(r()*3)]
+  };
+}
+// Pick an option at random, weighted toward better scores. Lower temperature means sharper play.
+function softPick(opts,temp){
+  if(opts.length===1)return opts[0].v;
+  const m=Math.max(...opts.map(o=>o.s));
+  const w=opts.map(o=>Math.exp((o.s-m)/Math.max(.02,temp)));
+  let x=Math.random()*w.reduce((a,b)=>a+b,0);
+  for(let i=0;i<opts.length;i++){x-=w[i];if(x<=0)return opts[i].v;}
+  return opts[opts.length-1].v;
+}
+const gauss=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
+const AI_DEFAULT={skill:.75,temp:.2,slip:.05,suitAggro:.5,shedder:.5,bidBias:0,exactLean:0,trumpLead:.35,style:'steady'};
+const persona=p=>p.ai||AI_DEFAULT;
+
 function cardValue(c,t,n){
   const f=Math.sqrt(3/n), ft=Math.pow(3/n,0.3);
   if(t==='NT') return ({14:.62,13:.38,12:.22}[c.r]||0)*f;
@@ -344,25 +383,28 @@ function handStrength(hand,t,n){
   return Math.min(s,hand.length);
 }
 function botSuitBid(G,p){
+  const ai=persona(p);
   const legal=p.hand.filter(c=>canSuitBid(c,G.suitHigh));
-  if(!legal.length||p.bidCount>=3) return null;
+  if(!legal.length)return null;
   const n=G.n;
   const avg=['S','H','C','D'].reduce((a,s)=>a+handStrength(p.hand,s,n),0)/4;
-  let best=null,bestGain=-99;
+  const opts=[{v:null,s:.25+gauss()*.15}]; // passing is always an option, sometimes on purpose
   for(const c of legal){
     const rest=p.hand.filter(x=>x!==c);
     const top=Math.max(...trumpOptions(c).map(t=>handStrength(rest,t,n)));
-    let gain=top-avg;
-    if(c.s==='C'&&c.r<=6) gain+=.12; // cheap card to shed
-    if(gain>bestGain){bestGain=gain;best=c;}
+    let s=top-avg+(ai.suitAggro-.5)*.5-p.bidCount*.3;
+    if(c.s==='C'&&c.r<=6)s+=ai.shedder*.35;     // cheap club: shed it
+    if(c.r===11||(c.s==='C'&&c.r===2))s-=.1;     // big suiting cards cost more
+    opts.push({v:c,s:s+gauss()*.12});
   }
-  const want=.18+Math.random()*.35+p.bidCount*.2;
-  return bestGain>want?best:null;
+  return softPick(opts,ai.temp+.1);
 }
-function botPickTrump(G,p,opts){let best=opts[0],bv=-1;for(const t of opts){const v=handStrength(p.hand,t,G.n)+(t==='NT'?-.1:0);if(v>bv){bv=v;best=t;}}return best;}
+function botPickTrump(G,p,opts){
+  const ai=persona(p);
+  return softPick(opts.map(t=>({v:t,s:handStrength(p.hand,t,G.n)+(t==='NT'?-.15:0)+gauss()*.05})),ai.temp*.6);
+}
 // Players who run out of cards sit out the last tricks, so extra cards beyond everyone else's are sure tricks.
 function sureTricks(G,p){
-  // Count hand sizes as of the start of the current trick, then ignore the current trick itself.
   const len=q=>q.hand.length+(G.trick.some(x=>G.players[x.p]===q)?1:0);
   const others=G.players.filter(q=>q!==p).map(len);
   return Math.max(0,len(p)-Math.max(0,...others));
@@ -372,34 +414,62 @@ function estimateTricks(G,p){
   const contested=p.hand.slice().sort((a,b)=>cardValue(b,G.trump,G.n)-cardValue(a,G.trump,G.n)).slice(0,p.hand.length-g);
   return g+handStrength(contested,G.trump,G.n);
 }
-const BOT_SLIP=0.15; // bots are not perfect: sometimes they misjudge a bid or play a random legal card
 function botTrickBid(G,p){
-  const e=estimateTricks(G,p);
-  let b=Math.round(e+(Math.random()-.5)*.35);
-  if(Math.random()<BOT_SLIP*1.3)b+=Math.random()<.5?-1:1;
-  b=Math.max(0,Math.min(p.hand.length,b));
-  const frac=Math.abs(e-Math.round(e));
-  let mode='fuzzy';
-  if(p.hand.length<=2||e<.2||(frac<.18&&Math.random()<.55)) mode='exact';
-  return {bid:b,mode};
+  const ai=persona(p);
+  const e=estimateTricks(G,p)+ai.bidBias*.5+gauss()*(.15+(1-ai.skill)*.5);
+  let b=Math.max(0,Math.min(p.hand.length,Math.round(e)));
+  // Exact pays 7 but needs a dead-on count. Small hands and clear counts favor exact.
+  const spread=Math.abs(e-Math.round(e))+.1*p.hand.length/HAND_SIZE+(b===0?-.15:0);
+  const pExact=1/(1+Math.exp(-((.32-spread)*7+ai.exactLean)));
+  return {bid:b,mode:Math.random()<pExact?'exact':'fuzzy'};
 }
+// ---- Card counting for play ----
+const cid=c=>c.s+c.r;
+function unseenFor(G,p){
+  const seen=new Set([...p.hand.map(cid),...(G.played||[]).map(cid),...G.suitPile.map(x=>cid(x.card)),...G.trick.map(x=>cid(x.card))]);
+  return newDeck().filter(c=>!seen.has(cid(c)));
+}
+// Chance none of `holders` cards (drawn from `pool` unseen cards) is one of `h` threats.
+function clearChance(h,holders,pool){if(h<=0||holders<=0)return 1;if(pool<=0)return 0;let p=1;for(let k=0;k<holders;k++)p*=Math.max(0,(pool-h-k)/(pool-k));return p;}
 function botPlay(G,i,legal,led){
-  const p=G.players[i],t=G.trump;
-  if(legal.length>1&&Math.random()<BOT_SLIP)return legal[Math.floor(Math.random()*legal.length)];
-  const wantWin=p.tricks+sureTricks(G,p)<p.bid;
-  if(!led){
-    const pw=c=>power(c,t,effSuit(c,t));
-    const s=legal.slice().sort((a,b)=>pw(a)-pw(b));
-    return wantWin?s[s.length-1]:s[0];
-  }
-  const pw=c=>power(c,t,led);
-  const best=Math.max(...G.trick.map(x=>pw(x.card)));
-  const s=legal.slice().sort((a,b)=>pw(a)-pw(b));
-  const winners=s.filter(c=>pw(c)>best), losers=s.filter(c=>pw(c)<=best);
-  const remaining=G.trickSize-G.trick.length-1;
-  if(wantWin){if(winners.length)return remaining>0?winners[winners.length-1]:winners[0];return s[0];}
-  if(losers.length) return losers[losers.length-1];
-  return s[0];
+  const p=G.players[i],t=G.trump,ai=persona(p);
+  if(legal.length>1&&Math.random()<ai.slip)return legal[Math.floor(Math.random()*legal.length)];
+  const need=p.bid-p.tricks-sureTricks(G,p);
+  const fuzzyOk=p.mode==='fuzzy';
+  const R=p.hand.length;
+  // How badly do we want this trick? Positive: want it. Negative: want to lose it.
+  let want=need>0?(need>=R?1.4:.6+need/R):(need===0?-(fuzzyOk?.5:1):-1.2);
+  if(ai.style==='bold'&&need>0)want+=.2;
+  if(ai.style==='cagey'&&need<=0)want-=.2;
+  const unseen=unseenFor(G,p);
+  const pool=unseen.length;
+  const after=G.players.filter((q,j)=>q!==p&&q.hand.length>0&&!G.trick.some(x=>x.p===j));
+  const holders=after.reduce((a,q)=>a+q.hand.length,0);
+  const maxPow=1000;
+  const opts=legal.map(c=>{
+    const ledS=led||effSuit(c,t);
+    const pw=power(c,t,ledS);
+    let beatsTable=true;
+    if(G.trick.length){const best=Math.max(...G.trick.map(x=>power(x.card,t,ledS)));beatsTable=pw>best;}
+    let hold=0;
+    if(beatsTable){
+      const threats=unseen.filter(u=>power(u,t,ledS)>pw);
+      // Threats outside the led suit only bite if someone is void there; that gets likelier as the hand goes on.
+      const sameSuit=threats.filter(u=>effSuit(u,t)===ledS).length;
+      const voidRisk=Math.min(.85,.12+.1*(G.trickNo||1));
+      const h=sameSuit+(threats.length-sameSuit)*voidRisk;
+      hold=clearChance(Math.round(h),Math.round(holders/Math.max(1,after.length))*after.length,pool);
+    }
+    const strength=pw/maxPow;
+    const isTrump=t!=='NT'&&effSuit(c,t)===t;
+    let s=want*hold*2;
+    if(want>0)s-=strength*.35;          // win cheaply, keep big cards for later
+    else s+=strength*.45*(1-hold);      // safely dump high cards when you can
+    if(!led&&isTrump)s-=(1-ai.trumpLead)*.95*(want>0?1:.6); // leading trump pulls everyone's trump; most players save it
+    if(!led&&isTrump&&want>0&&p.hand.filter(x=>effSuit(x,t)===t).length>=Math.ceil(R*.6))s+=.5; // trump-heavy: pull it
+    return {v:c,s:s+gauss()*.05};
+  });
+  return softPick(opts,ai.temp);
 }
 const BOT_NAMES=['Anna','Ben','Carl','Dana','Eric','Fran'];
 // ---- Learning-mode explanations ----
@@ -437,11 +507,11 @@ const left=i=>(i+1)%G.n;
 function log(m){G.log.push(m);if(G.log.length>120)G.log.shift();}
 function say(p,m){p.say=m;}
 const V=(p,third,second)=>p.human&&p.name==='You'?second:third;
-async function pause(ms){const id=RUN;if(ms>0)await new Promise(r=>setTimeout(r,ms));else await Promise.resolve();
+async function pause(ms){const id=RUN;if(G.instant)ms=0;if(ms>0)await new Promise(r=>setTimeout(r,ms));else await Promise.resolve();
   // Bots wait while the page is in the background or the welcome-back screen is up.
   while(!HEADLESS&&(document.hidden||ui.away))await new Promise(r=>setTimeout(r,300));
   if(id!==RUN)throw ABORT;}
-async function ask(type,extra){const id=RUN;const v=await new Promise(res=>{pending=Object.assign({type,resolve:res},extra||{});render();});if(id!==RUN)throw ABORT;return v;}
+async function ask(type,extra){const id=RUN;const v=await new Promise(res=>{pending=Object.assign({type,resolve:res},extra||{});render();onYourTurn();});if(id!==RUN)throw ABORT;return v;}
 function answer(v){const p=pending;if(!p)return;pending=null;p.resolve(v);}
 function removeCard(p,c){const i=p.hand.findIndex(x=>sameCard(x,c));if(i>=0)p.hand.splice(i,1);}
 function sortHand(p){
@@ -463,7 +533,7 @@ async function runHand(){
   G.handNo++;
   const deck=shuffle(newDeck());
   for(const p of G.players){p.hand=deck.splice(0,HAND_SIZE);p.bid=null;p.mode=null;p.tricks=0;p.bidCount=0;p.say='';p.gain=null;}
-  G.trump=null;G.suitor=null;G.firstBidder=null;G.trickWinner=null;G.suitPile=[];G.suitHigh=null;G.suitHighP=null;G.trick=[];G.trickNo=0;G.lastTrick=null;
+  G.trump=null;G.suitor=null;G.firstBidder=null;G.trickWinner=null;G.played=[];G.suitPile=[];G.suitHigh=null;G.suitHighP=null;G.trick=[];G.trickNo=0;G.lastTrick=null;
   sortHands();
   G.phase='suiting';
   if(!HEADLESS&&animOK())await dealAnimation();
@@ -551,7 +621,7 @@ async function runHand(){
     await pause(HEADLESS?0:G.speed*1.5+(G.mode==='learning'?900:400));
     if(!G.players.some(p=>p.hand.length))break; // the last trick stays on the table until Next hand
     if(!HEADLESS&&animOK()){sweepTrick(w);await pause(420);}
-    G.lastTrick={plays:G.trick,winner:w};G.trickWinner=null;G.trick=[];leader=w;
+    G.played.push(...G.trick.map(x=>x.card));G.lastTrick={plays:G.trick,winner:w};G.trickWinner=null;G.trick=[];leader=w;
   }
   // Score
   for(const p of G.players){p.gain=scoreHand(p.bid,p.mode,p.tricks);p.score+=p.gain;}
@@ -568,7 +638,7 @@ async function runGame(opts){
   const n=opts.n,name=(opts.name||'You').trim()||'You';
   G.n=n;G.handNo=0;G.log=[];G.winner=null;G.trump=null;G.suitPile=[];G.trick=[];G.lastTrick=null;
   const bots=shuffle(BOT_NAMES.slice()).slice(0,n-1);
-  G.players=[{name,human:!opts.allBots,score:0,hand:[],say:''},...bots.map(b=>({name:b,human:false,score:0,hand:[],say:''}))];
+  G.players=[{name,human:!opts.allBots,ai:opts.allBots?makePersonality():null,score:0,hand:[],say:''},...bots.map(b=>({name:b,human:false,ai:makePersonality(),score:0,hand:[],say:''}))];
   // You always deal the first hand; the deal moves left after that.
   G.dealer=0;
   while(true){
@@ -836,7 +906,7 @@ function renderModal(){
 
 
 // ---- Animations ----
-function animOK(){try{return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return true;}}
+function animOK(){if(G.instant)return false;try{return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return true;}}
 function seatRect(i){
   const p=G.players[i];
   if(p&&p.human)return $('hand').getBoundingClientRect();
@@ -890,7 +960,82 @@ async function dealAnimation(){
   G.dealing=false;render();
 }
 function setModeButtons(){document.body.classList.toggle('playing',G.mode==='playing');$('mode-learning').setAttribute('aria-pressed',String(G.mode==='learning'));$('mode-playing').setAttribute('aria-pressed',String(G.mode==='playing'));}
+
+// ---- Lab: instant speed and a control hook for outside programs (open the page with #lab) ----
+const cardStr=c=>c?rankName(c.r)+c.s:null;
+function parseCard(s,hand){if(typeof s!=='string')return null;s=s.trim().toUpperCase();return hand.find(c=>cardStr(c)===s)||null;}
+function labState(){
+  const me=G.players.find(p=>p.human),meIdx=G.players.indexOf(me);
+  const pt=pending&&pending.type;
+  return {
+    phase:G.phase,waitingFor:pt||null,you:meIdx,handNo:G.handNo,dealer:G.dealer,suitor:G.suitor,firstBidder:G.firstBidder,
+    trump:G.trump,suitHigh:cardStr(G.suitHigh),
+    suitPile:G.suitPile.map(x=>({player:x.p,card:cardStr(x.card)})),
+    trick:G.trick.map(x=>({player:x.p,card:cardStr(x.card)})),
+    playedThisHand:(G.played||[]).map(cardStr),
+    players:G.players.map((p,i)=>({seat:i,name:p.name,you:!!p.human,score:p.score,bid:p.bid,mode:p.mode,tricksWon:p.tricks||0,cardsInHand:p.hand.length})),
+    hand:me?me.hand.map(cardStr):[],
+    legal:(pt==='suit'||pt==='play')?pending.legal.map(cardStr):pt==='trump'?pending.opts.slice():pt==='bid'?{maxBid:pending.max,modes:['exact','fuzzy']}:pt==='handEnd'?['next']:[],
+    winner:G.winner?G.winner.name:null,target:TARGET,
+    howToAct:{suit:'card like "QC" or "pass"',trump:'"S","H","C","D" or "NT"',bid:'{bid:2,mode:"fuzzy"}',play:'card like "10H"',handEnd:'"next"'}[pt]||null
+  };
+}
+function labAct(move){
+  if(!pending)return {ok:false,error:'Not your turn. Check state().waitingFor.'};
+  const pt=pending.type,me=G.players.find(p=>p.human);
+  if(pt==='suit'){
+    if(move==null||String(move).toLowerCase()==='pass'){answer(null);return {ok:true};}
+    const c=parseCard(move,me.hand);if(!c||!pending.legal.some(x=>sameCard(x,c)))return {ok:false,error:'That card cannot be bid now.'};
+    ui.fromRect=null;answer(c);return {ok:true};
+  }
+  if(pt==='trump'){const t=String(move).toUpperCase();if(!pending.opts.includes(t))return {ok:false,error:'Choose one of '+pending.opts.join(', ')};answer(t);return {ok:true};}
+  if(pt==='bid'){
+    let b=move;if(typeof b==='string'){const m=b.match(/(\d+)\s*(exact|fuzzy)/i);b=m?{bid:+m[1],mode:m[2].toLowerCase()}:null;}
+    if(!b||!(b.bid>=0&&b.bid<=pending.max)||!['exact','fuzzy'].includes(b.mode))return {ok:false,error:'Bid {bid:0..'+pending.max+', mode:"exact"|"fuzzy"}'};
+    answer({bid:b.bid,mode:b.mode});return {ok:true};
+  }
+  if(pt==='play'){const c=parseCard(move,me.hand);if(!c||!pending.legal.some(x=>sameCard(x,c)))return {ok:false,error:'Illegal card. Legal: '+pending.legal.map(cardStr).join(' ')};ui.fromRect=null;answer(c);return {ok:true};}
+  if(pt==='handEnd'){answer(true);return {ok:true};}
+  if(pt==='firstDealer'){answer(0);return {ok:true};}
+  return {ok:false,error:'Nothing to do right now.'};
+}
+const labListeners=[];
+// Called whenever the game waits on you: lets a bot take your seat, and tells outside programs.
+function onYourTurn(){
+  if(HEADLESS||!pending)return;
+  const pt=pending.type;
+  if(ui.autoSeat){
+    const me=G.players.find(p=>p.human),i=G.players.indexOf(me);
+    if(!me.ai)me.ai=makePersonality();
+    setTimeout(()=>{if(!pending||pending.type!==pt)return;
+      if(pt==='suit')answer(botSuitBid(G,me));
+      else if(pt==='trump')answer(botPickTrump(G,me,pending.opts));
+      else if(pt==='bid')answer(botTrickBid(G,me));
+      else if(pt==='play')answer(botPlay(G,i,pending.legal,G.trick.length?effSuit(G.trick[0].card,G.trump):null));
+      else if(pt==='handEnd')answer(true);
+    },G.instant?0:Math.min(G.speed,400));
+    return;
+  }
+  const st=labState();
+  labListeners.forEach(f=>{try{f(st);}catch(e){console.error(e);}});
+  try{window.dispatchEvent(new CustomEvent('fuzzyclubs:turn',{detail:st}));}catch(e){}
+}
+if(!HEADLESS){
+  window.FuzzyClubs={
+    state:labState,
+    act:labAct,
+    onTurn(fn){labListeners.push(fn);if(pending)fn(labState());return ()=>{const i=labListeners.indexOf(fn);if(i>=0)labListeners.splice(i,1);};},
+    newGame(o={}){G.mode=o.mode||G.mode;startGame({n:Math.min(7,Math.max(3,o.players||3)),name:o.name||'You'});return labState();},
+    setInstant(on){G.instant=!!on;const el=document.getElementById('lab-instant');if(el)el.checked=G.instant;},
+    setAutoSeat(on){ui.autoSeat=!!on;const el=document.getElementById('lab-auto');if(el)el.checked=ui.autoSeat;onYourTurn();},
+    help:'state() reads the table; act(move) plays for you when state().waitingFor is set; onTurn(fn) calls fn(state) on each of your turns; newGame({players:3..7}); setInstant(true) removes all delays.'
+  };
+}
+function showLab(){const on=location.hash==='#lab';$('lab').hidden=!on;if(on)$('lab').scrollIntoView({block:'nearest'});}
 function boot(){
+  showLab();window.addEventListener('hashchange',showLab);
+  $('lab-instant').addEventListener('change',e=>{G.instant=e.target.checked;});
+  $('lab-auto').addEventListener('change',e=>{ui.autoSeat=e.target.checked;onYourTurn();});
   $('speed').value=String(G.speed);
   if(!$('speed').value)$('speed').value='700';
   G.speed=+$('speed').value;
