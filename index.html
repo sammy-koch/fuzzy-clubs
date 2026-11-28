@@ -112,6 +112,37 @@ select,.btn{background:var(--rail-2);border:1px solid var(--line);border-radius:
   .hand .card .role{font-size:7px;padding-left:12px}
 }
 
+/* Round table */
+.table{padding:0;background:none;border:0;box-shadow:none;gap:10px}
+.tablebar{display:flex;flex-direction:column;align-items:center;gap:6px}
+.felt{position:relative;width:100%;aspect-ratio:16/10;container-type:inline-size;border-radius:50%;background:radial-gradient(70% 70% at 50% 45%,var(--felt-hi),var(--felt) 75%);box-shadow:inset 0 0 0 10px #4a3322,inset 0 0 0 12px #2a1c12,inset 0 0 40px 12px rgba(0,0,0,.45),0 12px 30px rgba(0,0,0,.4);--sw:clamp(70px,15cqw,124px);--cw:clamp(34px,7.4cqw,62px)}
+.slot{position:absolute;transform:translate(-50%,-50%);width:var(--cw);height:calc(var(--cw)*1.4)}
+.slot .card{position:absolute;left:0;top:0}
+.slot .card.high,.slot .card.win{box-shadow:0 0 0 3px var(--brass),0 6px 16px rgba(0,0,0,.45)}
+.slot .card.old{filter:brightness(.8)}
+#stock{position:absolute;transform:translate(-50%,-50%);width:var(--cw);height:calc(var(--cw)*1.4)}
+#stock .card{position:absolute;left:0;top:0}
+#stock .cnt{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.seat{position:absolute;transform:translate(-50%,-50%);width:var(--sw);background:rgba(10,18,16,.82);border:1px solid var(--line);border-radius:12px;padding:5px 7px;display:flex;flex-direction:column;gap:3px;z-index:2;transition:border-color .2s, box-shadow .2s}
+.seat.turn{border-color:var(--brass);box-shadow:0 0 0 2px rgba(217,181,91,.45)}
+.seat .nm{display:flex;align-items:center;gap:4px;font:700 clamp(12px,1.6cqw,15px) var(--display);min-width:0;flex-wrap:wrap}
+.seat .nm .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.seat .chip{font-size:9px;padding:1px 5px}
+.seat .meta{display:flex;gap:2px 8px;flex-wrap:wrap;font-size:clamp(10px,1.3cqw,12px);color:var(--muted);font-variant-numeric:tabular-nums}
+.seat .meta b{color:var(--ink)}
+.seat .row2{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:16px}
+.seat .fan{display:flex;height:16px}
+.seat .fan i{width:11px;height:16px;border-radius:2px;background:repeating-linear-gradient(45deg,#7a2a24 0 3px,#8f3a30 3px 6px);border:1px solid var(--card);margin-right:-5px}
+.tp{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--brass);font-weight:700;font-variant-numeric:tabular-nums}
+.tp .stack{position:relative;width:14px;height:18px}
+.tp .stack:empty{display:none}
+.tp .stack i{position:absolute;width:12px;height:16px;border-radius:2px;background:var(--card);border:1px solid var(--card-edge);box-shadow:0 1px 1px rgba(0,0,0,.3)}
+.seat .bubble{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);white-space:nowrap;font-size:11px;padding:2px 7px;max-width:none;z-index:3;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.seat.bottom .bubble{bottom:auto;top:calc(100% + 4px)}
+@media (max-width:700px){.felt{aspect-ratio:10/12;border-radius:46%}}
+@media (min-width:701px){.felt{max-height:62vh;min-height:380px}}
+.me{margin-top:4px}
+
 /* Cards */
 .card{width:var(--cw);height:calc(var(--cw)*1.4);background:var(--card);border-radius:8px;color:var(--card-ink);position:relative;box-shadow:0 2px 6px rgba(0,0,0,.35);border:1px solid var(--card-edge);font-family:var(--display);flex:none;padding:0;transition:transform .15s, box-shadow .15s, opacity .15s}
 .card.red{color:var(--card-red)}
@@ -201,14 +232,12 @@ textarea{min-height:64px;resize:vertical}
   </header>
   <div class="layout">
     <main class="table" id="table">
-      <section class="opps" id="opps" aria-label="Opponents"></section>
-      <section class="center" aria-live="polite">
+      <div class="tablebar" aria-live="polite">
         <div class="status" id="status"></div>
         <div class="infos" id="infos"></div>
-        <div class="pile" id="pile"></div>
-      </section>
+      </div>
+      <div class="felt" id="felt"><div id="stock"></div><div id="slots"></div><div id="seats"></div></div>
       <section class="me" id="me" aria-label="Your hand">
-        <div class="mehead" id="mehead"></div>
         <div class="actions" id="actions"></div>
         <div class="hand" id="hand"></div>
         <div id="hintbox"></div>
@@ -450,7 +479,7 @@ async function runHand(){
       removeCard(p,choice);G.suitPile.push({p:turn,card:choice});G.anim={p:turn,from:p.human?ui.fromRect:null};G.suitHigh=choice;G.suitHighP=turn;p.bidCount++;passes=0;
       say(p,`Suits with ${cardName(choice)}`);log(`${p.name} ${V(p,'suits','suit')} with ${cardName(choice)}.`);
     }else{
-      passes++;say(p,legal.length?'Pass':'Pass (nothing to beat it)');log(`${p.name} ${V(p,'passes','pass')}.`);
+      passes++;say(p,'Pass');log(`${p.name} ${V(p,'passes','pass')}.`);
     }
     turn=left(turn);
   }
@@ -490,6 +519,7 @@ async function runHand(){
     turn=left(turn);
   }
   // Phase 3: play tricks, first lead left of the dealer
+  if(!HEADLESS&&animOK()&&G.suitPile.length){sweepSuiting();await pause(450);}
   G.phase='play';let leader=left(G.dealer);
   for(const p of G.players)p.say='';
   while(G.players.some(p=>p.hand.length)){
@@ -559,8 +589,9 @@ function cardHTML(c,opts={}){
   const inner=`${opts.tag?`<span class="tag ${opts.tag==='Lose'?'lose':''}">${opts.tag}</span>`:''}<span class="tl">${rankName(c.r)}<s>${SYM[c.s]}</s></span><span class="mid">${SYM[c.s]}</span>${role?`<span class="role ${hot?'hot':cold?'cold':''}">${role.replace(' bower','').replace(' farmer',' farm.')}</span>`:''}`;
   const cls=`card ${isRed(c.s)?'red':''} ${opts.cls||''}`;
   const label=`${rankName(c.r)} of ${SNAME[c.s]}${role?', '+role:''}`;
+  const sty=opts.style?` style="${opts.style}"`:'';
   if(opts.button)return `<button type="button" class="${cls}" data-card="${c.s}${c.r}" aria-label="${esc(label)}" ${opts.disabled?'disabled':''}>${inner}</button>`;
-  return `<div class="${cls}" role="img" aria-label="${esc(label)}">${inner}</div>`;
+  return `<div class="${cls}"${sty} role="img" aria-label="${esc(label)}">${inner}</div>`;
 }
 function findCard(hand,key){return hand.find(c=>c.s+c.r===key);}
 
@@ -583,59 +614,69 @@ function statusText(){
   return '';
 }
 
+// Seat geometry: you sit at the bottom; play passes to your left, which is clockwise on screen.
+function seatAngle(i){const me=Math.max(0,G.players.findIndex(p=>p.human));const k=(i-me+G.n)%G.n;return k*2*Math.PI/G.n;}
+function ringPos(i,rx,ry){const a=seatAngle(i);return {x:50-rx*Math.sin(a),y:50+ry*Math.cos(a)};}
+function tilt(c){return ((c.r*7+'SHCD'.indexOf(c.s)*13)%13)-6;}
 function renderSeat(p,i){
   const tags=[];
-  if(i===G.dealer&&G.phase!=='firstDealer')tags.push('<span class="chip ghost">Dealer</span>');
-  if(i===G.suitor)tags.push('<span class="chip">Suitor</span>');
-  if(i===G.firstBidder)tags.push('<span class="chip ghost">First bidder</span>');
-  const bid=p.bid!=null?`<span>Bid <b>${p.bid} ${p.mode}</b></span>`:'';
-  const tricks=G.phase==='play'||G.phase==='handEnd'?`<span>Won <b>${p.tricks}</b></span>`:'';
+  if(i===G.dealer)tags.push('<span class="chip ghost" title="Dealer">Dealer</span>');
+  if(i===G.suitor)tags.push('<span class="chip" title="Suitor">Suitor</span>');
+  if(i===G.firstBidder)tags.push('<span class="chip ghost" title="First bidder">1st bid</span>');
   const shown=G.dealing?p.shown:p.hand.length;
-  const backs='<i></i>'.repeat(shown);
-  return `<div class="seat ${G.turn===i?'turn':''}" data-seat="${i}">
+  const pos=ringPos(i,40,41);
+  const bid=p.bid!=null?`<span>Bid <b>${p.bid}${p.mode==='exact'?' ex':' fz'}</b></span>`:'';
+  const stack='<i></i>'.repeat(Math.min(p.tricks||0,6)).replace(/<i><\/i>/g,(m,o)=>m);
+  let st='';for(let k=0;k<Math.min(p.tricks||0,6);k++)st+=`<i style="left:${k*1.5}px;top:${-k*1.5}px"></i>`;
+  const tp=`<span class="tp" title="Tricks won"><span class="stack">${st}</span>Won ${p.tricks||0}</span>`;
+  return `<div class="seat ${G.turn===i?'turn':''} ${p.human?'bottom':''}" data-seat="${i}" style="left:${pos.x}%;top:${pos.y}%">
+    <div class="bubble">${esc(p.say||'')}</div>
     <div class="nm"><span class="n">${esc(p.name)}</span>${tags.join('')}</div>
-    <div class="backs" aria-label="${p.hand.length} cards">${backs}</div>
-    <div class="meta"><span class="cnt">Cards <b>${shown}</b></span><span>Score <b>${p.score}</b></span>${bid}${tricks}</div>
-    <div class="bubble">${esc(p.say||'')}</div></div>`;
+    <div class="row2">${p.human?`<span class="meta"><span>Cards <b>${shown}</b></span></span>`:`<span class="fan" aria-label="${shown} cards">${'<i></i>'.repeat(shown)}</span>`}${G.phase==='play'||G.phase==='handEnd'?tp:''}</div>
+    <div class="meta"><span>Pts <b>${p.score}</b></span>${bid}</div></div>`;
 }
 
 function render(){
   if(HEADLESS)return;
   const me=G.players.find(p=>p.human);
   const meIdx=G.players.indexOf(me);
-  // Opponents, in seat order starting left of you
-  let opp='';
-  if(me)for(let k=1;k<G.n;k++){const i=(meIdx+k)%G.n;opp+=renderSeat(G.players[i],i);}
-  $('opps').innerHTML=G.players.length?opp:'';
   $('status').textContent=G.players.length?statusText():'';
-  // Info chips
   const infos=[];
-  if(G.players.length&&G.phase!=='firstDealer'){
+  if(G.players.length){
     infos.push(`<span class="info">Hand <b>${G.handNo}</b></span>`);
     if(G.trump)infos.push(`<span class="info trump">Trump <b>${G.trump==='NT'?'No trump':SYM[G.trump]+' '+SNAME[G.trump]}</b></span>`);
     if(G.phase==='play')infos.push(`<span class="info">Trick <b>${G.trickNo}</b></span>`);
   }
   $('infos').innerHTML=infos.join('');
-  // Pile
-  let pile='';
-  if(G.phase==='suiting'||G.phase==='trump'||(G.phase==='bidding')){
-    pile=G.suitPile.map((x,j)=>`<div class="played ${j===G.suitPile.length-1?'high':'old'}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
-    if(!pile)pile='<span class="note">Suiting bids land here. Clubs 3 to A, then any off Jack, then J♣, then 2♣.</span>';
-  }else if(G.phase==='play'||G.phase==='handEnd'){
-    const w=G.trickWinner;
-    pile=G.trick.map(x=>`<div class="played ${x.p===w?'win':''}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
+  // Seats around the table
+  $('seats').innerHTML=me?G.players.map((p,i)=>renderSeat(p,i)).join(''):'';
+  // Cards in front of each player: suiting bids during the suiting round, then the current trick
+  let slots='';
+  if(me){
+    const byP={};
+    if(G.phase==='suiting'||G.phase==='trump'||G.phase==='bidding'){
+      G.suitPile.forEach((x,j)=>{(byP[x.p]=byP[x.p]||[]).push({c:x.card,cls:j===G.suitPile.length-1?'high':'old'});});
+    }else if(G.phase==='play'||G.phase==='handEnd'){
+      G.trick.forEach(x=>{(byP[x.p]=byP[x.p]||[]).push({c:x.card,cls:x.p===G.trickWinner?'win':''});});
+    }
+    for(const i in byP){
+      const pos=ringPos(+i,21,20);
+      slots+=`<div class="slot" data-slot="${i}" style="left:${pos.x}%;top:${pos.y}%">${byP[i].map((x,k)=>cardHTML(x.c,{cls:x.cls,style:`transform:translate(${k*9}px,${-k*6}px) rotate(${tilt(x.c)}deg)`})).join('')}</div>`;
+    }
   }
-  $('pile').innerHTML=pile;
-  if(G.anim){const a=G.anim;G.anim=null;const els=$('pile').querySelectorAll('.played .card');if(els.length&&animOK())flyFrom(els[els.length-1],a.from||seatRect(a.p),!a.from);}
+  $('slots').innerHTML=slots;
+  // The undealt stock sits in front of the dealer
+  if(me&&G.phase!=='setup'){
+    const pos=ringPos(G.dealer,9,9);
+    const left=G.dealing?G.stockCount:52-HAND_SIZE*G.n;
+    $('stock').style.left=pos.x+'%';$('stock').style.top=pos.y+'%';
+    let st='';for(let k=0;k<Math.min(5,Math.ceil(left/6));k++)st+=`<div class="card back" style="transform:translate(${k*1.5}px,${-k*1.5}px)"></div>`;
+    $('stock').innerHTML=left>0?st+`<span class="cnt">${left}</span>`:'';
+  }else $('stock').innerHTML='';
+  if(G.anim){const a=G.anim;G.anim=null;const el=document.querySelector(`.slot[data-slot="${a.p}"] .card:last-of-type`);if(el&&animOK())flyFrom(el,a.from||seatRect(a.p),!a.from);}
   // Me
   if(me){
-    const tags=[];
-    if(meIdx===G.dealer&&G.phase!=='firstDealer')tags.push('<span class="chip ghost">Dealer</span>');
-    if(meIdx===G.suitor)tags.push('<span class="chip">Suitor</span>');
-    if(meIdx===G.firstBidder)tags.push('<span class="chip ghost">First bidder</span>');
     $('me').classList.toggle('turn',G.turn===meIdx);
-    $('mehead').innerHTML=`<div class="nm" style="font-family:var(--display);font-weight:700;font-size:17px;display:flex;gap:6px;align-items:center">${esc(me.name)} ${tags.join('')}</div>
-      <div class="meta" style="font-size:13px;color:var(--muted);display:flex;gap:12px;font-variant-numeric:tabular-nums"><span>Score <b style="color:var(--ink)">${me.score}</b></span>${me.bid!=null?`<span>Bid <b style="color:var(--ink)">${me.bid} ${me.mode}</b></span>`:''}${G.phase==='play'||G.phase==='handEnd'?`<span>Won <b style="color:var(--ink)">${me.tricks}</b></span>`:''}</div>`;
     const pt=pending&&pending.type;
     const legal=(pt==='suit'||pt==='play')?pending.legal:null;
     const learn=G.mode==='learning';
@@ -790,7 +831,7 @@ function seatRect(i){
   const p=G.players[i];
   if(p&&p.human)return $('hand').getBoundingClientRect();
   const s=document.querySelector(`.seat[data-seat="${i}"]`);if(!s)return null;
-  const b=s.querySelector('.backs');const r=b&&b.getBoundingClientRect();
+  const b=s.querySelector('.fan');const r=b&&b.getBoundingClientRect();
   return r&&r.width>0?r:s.getBoundingClientRect();
 }
 function centerOf(r){return {x:r.left+r.width/2,y:r.top+r.height/2};}
@@ -803,8 +844,14 @@ function flyFrom(el,from,small){
 }
 // Slide the finished trick toward the winner and fade it out.
 function sweepTrick(w){
-  const r=seatRect(w);if(!r)return;const c=centerOf(r);
-  $('pile').querySelectorAll('.played').forEach((el,k)=>{
+  const s=document.querySelector(`.seat[data-seat="${w}"]`);if(!s)return;
+  const c=centerOf(s.getBoundingClientRect());
+  sweepTo(document.querySelectorAll('#slots .card'),c);
+}
+// Bid cards from the suiting round are out of the hand: gather them back to the stock.
+function sweepSuiting(){const s=$('stock').getBoundingClientRect();sweepTo(document.querySelectorAll('#slots .card'),centerOf(s));}
+function sweepTo(els,c){
+  els.forEach((el,k)=>{
     if(!el.animate)return;const t=centerOf(el.getBoundingClientRect());
     el.animate([{transform:'none',opacity:1},{transform:`translate(${c.x-t.x}px,${c.y-t.y}px) scale(.4)`,opacity:0}],{duration:380,delay:k*25,easing:'cubic-bezier(.5,0,.75,0)',fill:'forwards'});
   });
@@ -812,14 +859,15 @@ function sweepTrick(w){
 // Deal 7 cards each, one at a time, starting left of the dealer.
 async function dealAnimation(){
   G.dealing=true;for(const p of G.players)p.shown=0;render();
-  const fromR=seatRect(G.dealer);if(!fromR){G.dealing=false;return;}
+  G.stockCount=52;render();
+  const fromR=$('stock').getBoundingClientRect();
   const from=centerOf(fromR);
-  const cw=parseFloat(getComputedStyle($('hand')).getPropertyValue('--cw'))||56;
+  const cw=fromR.width||48;
   const gap=G.n>=6?28:40;
   for(let k=0;k<HAND_SIZE;k++){
     for(let j=1;j<=G.n;j++){
       const i=(G.dealer+j)%G.n,p=G.players[i],r=seatRect(i);if(!r)continue;
-      const to=centerOf(r);
+      const to=centerOf(r);G.stockCount--;$('stock').querySelector('.cnt')&&($('stock').querySelector('.cnt').textContent=G.stockCount);
       const el=document.createElement('div');el.className='card back fly';
       el.style.width=cw+'px';el.style.height=cw*1.4+'px';el.style.left=(from.x-cw/2)+'px';el.style.top=(from.y-cw*.7)+'px';
       document.body.appendChild(el);
