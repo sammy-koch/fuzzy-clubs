@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font-size:14px;font-family:system-ui,sans-serif}img{max-width:100%}</style>
+<title>Fuzzy Clubs</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+/* Layout: a felt card table takes center stage, opponents seated along the top edge,
+   your hand docked at the bottom, and a scorebook rail on the right (stacks below on phones). */
+:root{
+  --felt:#1c3a33; --felt-hi:#26503f; --rail:#121e1b; --rail-2:#1a2a26;
+  --ink:#f1eee4; --muted:#a3b3aa; --line:rgba(241,238,228,.14);
+  --brass:#d9b55b; --brass-ink:#2a2110; --good:#7fd19b; --bad:#ef8a7d;
+  --card:#fbf9f2; --card-ink:#1c1e1d; --card-red:#c0372e; --card-edge:#d8d3c4;
+  --display:'Bricolage Grotesque', 'Trebuchet MS', system-ui, sans-serif;
+  --body:'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --cw:64px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{min-height:100%}
+body{background:var(--rail);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 24px;max-width:1280px;margin:0 auto}
+header.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;padding-block:4px 12px}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand h1{font-family:var(--display);font-weight:800;font-size:28px;letter-spacing:-.01em;margin:0;line-height:1}
+.brand h1 span{color:var(--brass)}
+.brand small{color:var(--muted);font-size:13px}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.controls label{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+select,.btn{background:var(--rail-2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--ink)}
+.btn:hover{border-color:var(--brass)}
+.btn.primary{background:var(--brass);color:var(--brass-ink);border-color:var(--brass);font-weight:700}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+
+/* Table */
+.table{background:radial-gradient(120% 90% at 50% 40%,var(--felt-hi),var(--felt) 70%);border-radius:22px;border:6px solid #3a2a1c;box-shadow:inset 0 0 0 2px rgba(0,0,0,.25),0 10px 30px rgba(0,0,0,.35);padding:14px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.opps{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.seat{background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0;position:relative;transition:border-color .2s, box-shadow .2s}
+.seat.turn{border-color:var(--brass);box-shadow:0 0 0 2px rgba(217,181,91,.35)}
+.seat .nm{display:flex;align-items:center;gap:6px;font-weight:700;font-family:var(--display);font-size:16px;min-width:0}
+.seat .nm .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{font:700 10px var(--body);letter-spacing:.06em;text-transform:uppercase;padding:2px 6px;border-radius:999px;background:var(--brass);color:var(--brass-ink);flex:none}
+.chip.ghost{background:transparent;border:1px solid var(--brass);color:var(--brass)}
+.seat .meta{display:flex;gap:10px;font-size:12px;color:var(--muted);flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.seat .meta b{color:var(--ink);font-weight:700}
+.backs{display:flex;height:30px}
+.backs i{width:20px;height:28px;border-radius:3px;background:repeating-linear-gradient(45deg,#7a2a24 0 4px,#8f3a30 4px 8px);border:1.5px solid #f1eee4;margin-right:-9px;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.bubble{font-size:13px;background:var(--card);color:var(--card-ink);border-radius:10px;padding:4px 8px;align-self:flex-start;max-width:100%;overflow-wrap:anywhere}
+.bubble:empty{display:none}
+
+.center{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0;min-height:210px}
+.status{font-family:var(--display);font-weight:600;font-size:19px;text-align:center;text-wrap:balance}
+.infos{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.info{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:rgba(0,0,0,.18)}
+.info b{color:var(--ink)}
+.info.trump b{color:var(--brass)}
+.pile{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:flex-end;min-height:120px}
+.played{display:flex;flex-direction:column;align-items:center;gap:4px}
+.played .who{font-size:12px;color:var(--muted);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.played.win .card{box-shadow:0 0 0 3px var(--brass),0 6px 16px rgba(0,0,0,.4);transform:translateY(-6px)}
+.played.win .who{color:var(--brass);font-weight:700}
+.played.old{opacity:.5}
+.played.high .card{box-shadow:0 0 0 3px var(--brass)}
+
+.me{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.me.turn{border-color:var(--brass)}
+.mehead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-height:36px}
+.actions .lbl{font-size:13px;color:var(--muted)}
+.hand{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center;min-height:calc(var(--cw)*1.4 + 8px);padding-top:8px}
+@media (max-width:520px){:root{--cw:min(56px,calc((100vw - 96px)/7))}}
+
+/* Cards */
+.card{width:var(--cw);height:calc(var(--cw)*1.4);background:var(--card);border-radius:8px;color:var(--card-ink);position:relative;box-shadow:0 2px 6px rgba(0,0,0,.35);border:1px solid var(--card-edge);font-family:var(--display);flex:none;padding:0;transition:transform .15s, box-shadow .15s, opacity .15s}
+.card.red{color:var(--card-red)}
+.card .tl{position:absolute;top:4px;left:5px;font-weight:800;line-height:.95;font-size:calc(var(--cw)*.27);text-align:center}
+.card .tl s{display:block;text-decoration:none;font-size:.85em}
+.card .mid{position:absolute;inset:0;display:grid;place-items:center;font-size:calc(var(--cw)*.5);padding-top:calc(var(--cw)*.12)}
+.card .role{position:absolute;bottom:3px;left:0;right:0;text-align:center;font:700 calc(var(--cw)*.13) var(--body);text-transform:uppercase;letter-spacing:.03em;color:#6b675c}
+.card .role.hot{color:#9a6b00}
+.card .role.cold{color:#8a8a8a}
+button.card.legal:hover{transform:translateY(-8px)}
+button.card.legal{box-shadow:0 0 0 2px var(--brass),0 4px 10px rgba(0,0,0,.4)}
+.card .tag{position:absolute;top:-9px;right:-6px;font:700 10px var(--body);letter-spacing:.04em;padding:1px 6px;border-radius:999px;background:var(--good);color:#0d2016;z-index:1}
+.card .tag.lose{background:var(--bad);color:#2a0d09}
+.hint{flex-basis:100%;font-size:13px;background:rgba(217,181,91,.10);border:1px solid rgba(217,181,91,.35);border-radius:10px;padding:8px 10px;color:var(--ink);display:flex;flex-direction:column;gap:3px}
+.hint b{color:var(--brass)}
+.hint .w{color:var(--good);font-weight:700}.hint .l{color:var(--bad);font-weight:700}
+button.card.dim{opacity:.45;cursor:default}
+button.card:disabled{cursor:default}
+
+/* Rail */
+.rail{display:flex;flex-direction:column;gap:14px;min-width:0}
+.panel{background:var(--rail-2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.panel h2{font-family:var(--display);font-size:15px;margin:0 0 8px;letter-spacing:.02em;text-transform:uppercase;color:var(--brass)}
+.scores{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
+.scores td,.scores th{padding:5px 4px;text-align:left;border-bottom:1px solid var(--line)}
+.scores th{font-weight:500;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.scores td.num,.scores th.num{text-align:right}
+.bar{height:4px;background:rgba(255,255,255,.08);border-radius:2px;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--brass);border-radius:2px}
+.log{max-height:220px;overflow:auto;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.log div:last-child{color:var(--ink)}
+.rank ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:5px;font-size:13px}
+.rank li b{color:var(--ink)}
+.rank p{font-size:12px;color:var(--muted);margin:8px 0 0}
+.toggle{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+
+/* Modal */
+.modal{position:fixed;inset:0;background:rgba(5,10,9,.72);display:grid;place-items:center;z-index:20;padding:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.modal.top{position:absolute;place-items:start center;min-height:100%}
+.sheet{background:var(--rail-2);border:1px solid var(--line);border-radius:18px;padding:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.sheet h2{font-family:var(--display);font-weight:800;font-size:26px;margin:0 0 6px;text-wrap:balance}
+.sheet p{color:var(--muted);margin:0 0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:transparent;border:0;padding:8px 14px;border-right:1px solid var(--line);min-width:42px;font-variant-numeric:tabular-nums}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--brass);color:var(--brass-ink);font-weight:700}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field>span{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+input[type=text],textarea{background:var(--rail);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--ink);font:inherit;width:100%}
+textarea{min-height:64px;resize:vertical}
+.pitches{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.pitch{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
+.pitch .card{--cw:48px}
+.pitch .txt{flex:1;min-width:0}
+.pitch .txt b{font-family:var(--display)}
+.pitch .txt q{display:block;color:var(--muted);font-style:italic;margin-top:2px;quotes:'“' '”'}
+.result td.gain-pos{color:var(--good);font-weight:700}
+.result td.gain-zero{color:var(--bad)}
+.note{font-size:12px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1>Fuzzy <span>Clubs</span></h1><small>first to 23</small></div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Mode"><button type="button" id="mode-learning" data-gm="learning" aria-pressed="true">Learning</button><button type="button" id="mode-playing" data-gm="playing" aria-pressed="false">Playing</button></div>
+      <label for="speed">Bot speed
+        <select id="speed">
+          <option value="2000">Slow</option>
+          <option value="1200" selected>Normal</option>
+          <option value="550">Fast</option>
+        </select>
+      </label>
+      <button class="btn" id="newgame" type="button">New game</button>
+    </div>
+  </header>
+  <div class="layout">
+    <main class="table" id="table">
+      <section class="opps" id="opps" aria-label="Opponents"></section>
+      <section class="center" aria-live="polite">
+        <div class="status" id="status"></div>
+        <div class="infos" id="infos"></div>
+        <div class="pile" id="pile"></div>
+      </section>
+      <section class="me" id="me" aria-label="Your hand">
+        <div class="mehead" id="mehead"></div>
+        <div class="actions" id="actions"></div>
+        <div class="hand" id="hand"></div>
+      </section>
+    </main>
+    <aside class="rail">
+      <div class="panel"><h2>Scorebook</h2><div id="scores"></div></div>
+      <div class="panel rank"><h2>Card order</h2><div id="rank"></div></div>
+      <div class="panel"><h2>Table talk</h2><div class="log" id="log"></div></div>
+    </aside>
+  </div>
+</div>
+<div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
+
+<script>
+// ===== ENGINE START =====
+const SUITS=['S','H','C','D'];
+const SYM={S:'♠',H:'♥',D:'♦',C:'♣'};
+const SNAME={S:'Spades',H:'Hearts',D:'Diamonds',C:'Clubs',NT:'No trump'};
+const RN={11:'J',12:'Q',13:'K',14:'A'};
+const TARGET=23, HAND_SIZE=7;
+const isRed=s=>s==='H'||s==='D';
+const sameColor=(a,b)=>isRed(a)===isRed(b);
+const rankName=r=>RN[r]||String(r);
+const cardName=c=>rankName(c.r)+SYM[c.s];
+const sameCard=(a,b)=>a&&b&&a.s===b.s&&a.r===b.r;
+
+function newDeck(){const d=[];for(const s of SUITS)for(let r=2;r<=14;r++)d.push({s,r});return d;}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+// Suiting round order: clubs 3..A (not J) < off-suit Jacks (all tied) < J♣ < 2♣
+function suitBidValue(c){
+  if(c.s==='C'&&c.r===2) return 100;
+  if(c.r===11) return c.s==='C'?90:80;
+  if(c.s==='C') return c.r;
+  return null;
+}
+function canSuitBid(c,cur){const v=suitBidValue(c);if(v===null)return false;return cur?v>suitBidValue(cur):true;}
+function trumpOptions(c){
+  if(c.s==='C'&&c.r===2) return ['S','H','C','D','NT'];
+  if(c.r===11) return [c.s];
+  return ['S','H','C','D'];
+}
+// Left bower belongs to the trump suit when following suit.
+function effSuit(c,t){if(t&&t!=='NT'&&c.r===11&&c.s!==t&&sameColor(c.s,t))return t;return c.s;}
+function cardRole(c,t){
+  if(!t) return '';
+  if(t!=='NT'&&c.r===11){
+    if(c.s===t) return 'Right bower';
+    if(sameColor(c.s,t)) return 'Left bower';
+    return (c.s==='S'||c.s==='H')?'Right farmer':'Left farmer';
+  }
+  if(t==='NT'&&c.r===11) return 'Low jack';
+  if(t!=='NT'&&c.s===t) return 'Trump';
+  if(c.r>=9) return 'Euchre';
+  return 'Low';
+}
+// Tiebreak between equal cards of different suits: trump color first, then spades/hearts over clubs/diamonds.
+function tieb(s,t){if(t&&t!=='NT'&&sameColor(s,t))return 2;return (s==='S'||s==='H')?1:0;}
+// Strength of a card in a trick, given trump and the (effective) suit led. Higher wins.
+function power(c,t,led){
+  const nt=t==='NT';
+  if(!nt){
+    if(c.r===11){
+      if(c.s===t) return 1000;
+      if(sameColor(c.s,t)) return 990;
+      if(c.s===led) return 2; // farmers: the lowest cards in the game; the farmer of the suit led tops the other
+      return (c.s==='S'||c.s==='H')?1:0;
+    }
+    if(c.s===t) return 800+c.r;
+  }else if(c.r===11){
+    // No trump: every Jack is low. The Jack of the suit led tops the other Jacks, then spades, hearts, clubs, diamonds.
+    if(c.s===led) return 10;
+    return {S:4,H:3,C:2,D:1}[c.s];
+  }
+  const euchre=c.r>=9;
+  if(euchre&&c.s===led) return 600+c.r;
+  if(euchre) return 400+c.r*3+tieb(c.s,t);
+  if(c.s===led) return 200+c.r;
+  return 100+c.r*3+tieb(c.s,t);
+}
+function legalPlays(hand,led,t){if(!led)return hand.slice();const f=hand.filter(c=>effSuit(c,t)===led);return f.length?f:hand.slice();}
+// Ties (only possible with no trump) go to the card played first.
+function trickWinner(plays,t){const led=effSuit(plays[0].card,t);let bi=0,bp=-1;plays.forEach((x,i)=>{const v=power(x.card,t,led);if(v>bp){bp=v;bi=i;}});return plays[bi].p;}
+function scoreHand(bid,mode,tricks){if(mode==='exact')return tricks===bid?7:0;return Math.abs(tricks-bid)<=1?3:0;}
+
+// ---- AI ----
+function cardValue(c,t,n){
+  const f=Math.sqrt(3/n), ft=Math.pow(3/n,0.3);
+  if(t==='NT') return ({14:.62,13:.38,12:.22}[c.r]||0)*f;
+  const role=cardRole(c,t);
+  if(role==='Right bower') return .95;
+  if(role==='Left bower') return .8*ft+.08;
+  if(role==='Trump') return ({14:.8,13:.65,12:.5}[c.r]||(.2+.025*c.r))*ft;
+  if(role==='Euchre') return ({14:.5,13:.3,12:.17,10:.08,9:.04}[c.r]||0)*f;
+  return 0;
+}
+function handStrength(hand,t,n){
+  let s=0;for(const c of hand)s+=cardValue(c,t,n);
+  if(t!=='NT'){const tl=hand.filter(c=>effSuit(c,t)===t).length;if(tl>=3)s+=(tl-2)*.18*Math.pow(3/n,.3);}
+  return Math.min(s,hand.length);
+}
+function botSuitBid(G,p){
+  const legal=p.hand.filter(c=>canSuitBid(c,G.suitHigh));
+  if(!legal.length||p.bidCount>=3) return null;
+  const n=G.n;
+  const avg=['S','H','C','D'].reduce((a,s)=>a+handStrength(p.hand,s,n),0)/4;
+  let best=null,bestGain=-99;
+  for(const c of legal){
+    const rest=p.hand.filter(x=>x!==c);
+    const top=Math.max(...trumpOptions(c).map(t=>handStrength(rest,t,n)));
+    let gain=top-avg;
+    if(c.s==='C'&&c.r<=6) gain+=.12; // cheap card to shed
+    if(gain>bestGain){bestGain=gain;best=c;}
+  }
+  const want=.18+Math.random()*.35+p.bidCount*.2;
+  return bestGain>want?best:null;
+}
+function botPickTrump(G,p,opts){let best=opts[0],bv=-1;for(const t of opts){const v=handStrength(p.hand,t,G.n)+(t==='NT'?-.1:0);if(v>bv){bv=v;best=t;}}return best;}
+// Players who run out of cards sit out the last tricks, so extra cards beyond everyone else's are sure tricks.
+function sureTricks(G,p){
+  // Count hand sizes as of the start of the current trick, then ignore the current trick itself.
+  const len=q=>q.hand.length+(G.trick.some(x=>G.players[x.p]===q)?1:0);
+  const others=G.players.filter(q=>q!==p).map(len);
+  return Math.max(0,len(p)-Math.max(0,...others));
+}
+function estimateTricks(G,p){
+  const g=sureTricks(G,p);
+  const contested=p.hand.slice().sort((a,b)=>cardValue(b,G.trump,G.n)-cardValue(a,G.trump,G.n)).slice(0,p.hand.length-g);
+  return g+handStrength(contested,G.trump,G.n);
+}
+const BOT_SLIP=0.15; // bots are not perfect: sometimes they misjudge a bid or play a random legal card
+function botTrickBid(G,p){
+  const e=estimateTricks(G,p);
+  let b=Math.round(e+(Math.random()-.5)*.35);
+  if(Math.random()<BOT_SLIP*1.3)b+=Math.random()<.5?-1:1;
+  b=Math.max(0,Math.min(p.hand.length,b));
+  const frac=Math.abs(e-Math.round(e));
+  let mode='fuzzy';
+  if(p.hand.length<=2||e<.2||(frac<.18&&Math.random()<.55)) mode='exact';
+  return {bid:b,mode};
+}
+function botPlay(G,i,legal,led){
+  const p=G.players[i],t=G.trump;
+  if(legal.length>1&&Math.random()<BOT_SLIP)return legal[Math.floor(Math.random()*legal.length)];
+  const wantWin=p.tricks+sureTricks(G,p)<p.bid;
+  if(!led){
+    const pw=c=>power(c,t,effSuit(c,t));
+    const s=legal.slice().sort((a,b)=>pw(a)-pw(b));
+    return wantWin?s[s.length-1]:s[0];
+  }
+  const pw=c=>power(c,t,led);
+  const best=Math.max(...G.trick.map(x=>pw(x.card)));
+  const s=legal.slice().sort((a,b)=>pw(a)-pw(b));
+  const winners=s.filter(c=>pw(c)>best), losers=s.filter(c=>pw(c)<=best);
+  const remaining=G.trickSize-G.trick.length-1;
+  if(wantWin){if(winners.length)return remaining>0?winners[winners.length-1]:winners[0];return s[0];}
+  if(losers.length) return losers[losers.length-1];
+  return s[0];
+}
+const BOT_NAMES=['Anna','Ben','Carl','Dana','Eric','Fran'];
+// ---- Learning-mode explanations ----
+function category(c,t,led){
+  if(t!=='NT'&&c.r===11){if(c.s===t)return 'right bower';if(sameColor(c.s,t))return 'left bower';return 'farmer';}
+  if(t==='NT'&&c.r===11)return 'Jack';
+  const v=power(c,t,led);
+  if(v>=800)return 'trump';
+  if(v>=600)return 'euchre card of the suit led';
+  if(v>=400)return 'euchre card of another suit';
+  if(v>=200)return 'low card of the suit led';
+  return 'off-suit low card';
+}
+const TIER={'right bower':7,'left bower':7,'trump':6,'euchre card of the suit led':5,'euchre card of another suit':4,'low card of the suit led':3,'off-suit low card':2,'farmer':1,'Jack':1};
+function explain(c,best,t,led){
+  const a=power(c,t,led),b=power(best,t,led),ca=category(c,t,led),cb=category(best,t,led),win=a>b;
+  let why;
+  if(TIER[ca]!==TIER[cb])why=win?`a ${ca} beats a ${cb}`:`a ${ca} can't beat a ${cb}`;
+  else if(ca==='right bower'||cb==='right bower')why=win?'the right bower beats the left bower':'the left bower is below the right bower';
+  else if(ca==='farmer')why=win?(c.s===led?'the farmer of the suit led beats the other farmer':'the right farmer (♠/♥ Jack) beats the left farmer'):(best.s===led?'the farmer of the suit led beats the other farmer':'the left farmer (♣/♦ Jack) is below the right farmer');
+  else if(ca==='Jack')why=win?'Jack order: suit led, then ♠ ♥ ♣ ♦':'lower in the Jack order (suit led, then ♠ ♥ ♣ ♦)';
+  else if(a===b)why='an exact tie goes to the card played first';
+  else if(c.r!==best.r)why=win?`a higher ${ca}`:`a lower ${ca}`;
+  else why=win?(t!=='NT'&&sameColor(c.s,t)&&!sameColor(best.s,t)?'same rank, and it matches trump\'s color':'same rank, and spades/hearts beat clubs/diamonds'):(t!=='NT'&&sameColor(best.s,t)?'same rank, but theirs matches trump\'s color':'same rank, but spades/hearts beat clubs/diamonds');
+  return {win,why};
+}
+// ===== ENGINE END =====
+
+const HEADLESS=typeof document==='undefined';
+const ABORT={abort:true};
+let RUN=0;
+const G={mode:'learning',firstBidder:null,players:[],n:3,dealer:0,phase:'setup',suitPile:[],suitHigh:null,suitHighP:null,trump:null,suitor:null,trick:[],trickSize:0,trickNo:0,log:[],handNo:0,speed:700,winner:null,trickWinner:null,turn:null,lastTrick:null,pitches:null,firstCards:null};
+let pending=null;
+const left=i=>(i+1)%G.n;
+function log(m){G.log.push(m);if(G.log.length>120)G.log.shift();}
+function say(p,m){p.say=m;}
+const V=(p,third,second)=>p.human&&p.name==='You'?second:third;
+async function pause(ms){const id=RUN;if(ms>0)await new Promise(r=>setTimeout(r,ms));else await Promise.resolve();
+  // Bots wait while the page is in the background or the welcome-back screen is up.
+  while(!HEADLESS&&(document.hidden||ui.away))await new Promise(r=>setTimeout(r,300));
+  if(id!==RUN)throw ABORT;}
+async function ask(type,extra){const id=RUN;const v=await new Promise(res=>{pending=Object.assign({type,resolve:res},extra||{});render();});if(id!==RUN)throw ABORT;return v;}
+function answer(v){const p=pending;if(!p)return;pending=null;p.resolve(v);}
+function removeCard(p,c){const i=p.hand.findIndex(x=>sameCard(x,c));if(i>=0)p.hand.splice(i,1);}
+function sortHand(p){
+  const t=G.trump;
+  const order=t&&t!=='NT'?[t,...(isRed(t)?['S','D','C']:['H','C','D'])].filter((s,i,a)=>a.indexOf(s)===i):['S','H','C','D'];
+  // keep colors alternating after trump
+  let ord=order;
+  if(t&&t!=='NT'){const others=SUITS.filter(s=>s!==t);const opp=others.filter(s=>!sameColor(s,t)),mate=others.filter(s=>sameColor(s,t));ord=[t,opp[0],mate[0],opp[1]];}
+  p.hand.sort((a,b)=>{
+    const sa=t?effSuit(a,t):a.s,sb=t?effSuit(b,t):b.s;
+    if(sa!==sb)return ord.indexOf(sa)-ord.indexOf(sb);
+    if(t)return power(b,t,sb)-power(a,t,sa);
+    return b.r-a.r;
+  });
+}
+function sortHands(){G.players.forEach(sortHand);}
+
+async function runHand(){
+  G.handNo++;
+  const deck=shuffle(newDeck());
+  for(const p of G.players){p.hand=deck.splice(0,HAND_SIZE);p.bid=null;p.mode=null;p.tricks=0;p.bidCount=0;p.say='';p.gain=null;}
+  G.trump=null;G.suitor=null;G.firstBidder=null;G.suitPile=[];G.suitHigh=null;G.suitHighP=null;G.trick=[];G.trickNo=0;G.lastTrick=null;
+  sortHands();
+  G.phase='suiting';
+  log(`Hand ${G.handNo}. ${G.players[G.dealer].name} deals 7 each.`);
+  // Phase 1: suiting round
+  let turn=left(G.dealer),passes=0;
+  while(true){
+    if(G.suitHighP!==null&&passes>=G.n-1)break;
+    if(G.suitHighP===null&&passes>=G.n)break;
+    const p=G.players[turn];G.turn=turn;render();
+    const legal=p.hand.filter(c=>canSuitBid(c,G.suitHigh));
+    let choice=null;
+    if(p.human){if(legal.length)choice=await ask('suit',{legal});else await pause(Math.max(G.speed,500));}
+    else{await pause(G.speed);choice=botSuitBid(G,p);}
+    if(choice){
+      removeCard(p,choice);G.suitPile.push({p:turn,card:choice});G.suitHigh=choice;G.suitHighP=turn;p.bidCount++;passes=0;
+      say(p,`Suits with ${cardName(choice)}`);log(`${p.name} ${V(p,'suits','suit')} with ${cardName(choice)}.`);
+    }else{
+      passes++;say(p,legal.length?'Pass':'Pass (nothing to beat it)');log(`${p.name} ${V(p,'passes','pass')}.`);
+    }
+    turn=left(turn);
+  }
+  G.turn=null;
+  let firstBidder;
+  if(G.suitHighP===null){
+    // Nobody wants to be Suitor: clubs are trump by default and bidding starts left of the dealer.
+    G.trump='C';sortHands();for(const p of G.players)p.say='';
+    log('Nobody suited, so clubs are trump.');
+    firstBidder=left(G.dealer);
+  }else{
+  // Suitor calls trump
+  G.suitor=G.suitHighP;const sp=G.players[G.suitor];
+  const opts=trumpOptions(G.suitHigh);
+  G.phase='trump';G.turn=G.suitor;render();
+  let t;
+  if(opts.length===1){await pause(G.speed);t=opts[0];}
+  else if(sp.human)t=await ask('trump',{opts});
+  else{await pause(G.speed);t=botPickTrump(G,sp,opts);}
+  G.trump=t;sortHands();
+  say(sp,t==='NT'?'No trump!':`${SNAME[t]} are trump`);
+  log(t==='NT'?`${sp.name} ${V(sp,'is','are')} Suitor and ${V(sp,'calls','call')} no trump.`:`${sp.name} ${V(sp,'is','are')} Suitor and ${V(sp,'calls','call')} ${SNAME[t].toLowerCase()}.`);
+  for(const p of G.players)if(p!==sp)p.say='';
+  firstBidder=left(G.suitor);
+  }
+  // Phase 2: bid tricks, starting left of the Suitor
+  G.firstBidder=firstBidder;
+  log(`${G.players[firstBidder].name} ${V(G.players[firstBidder],'is','are')} First bidder.`);
+  G.phase='bidding';turn=firstBidder;
+  for(let k=0;k<G.n;k++){
+    const p=G.players[turn];G.turn=turn;render();
+    let b;
+    if(p.human)b=await ask('bid',{max:p.hand.length});
+    else{await pause(G.speed);b=botTrickBid(G,p);}
+    p.bid=b.bid;p.mode=b.mode;
+    say(p,`${b.bid} ${b.mode}`);log(`${p.name} ${V(p,'bids','bid')} ${b.bid}, ${b.mode}.`);
+    turn=left(turn);
+  }
+  // Phase 3: play tricks, first lead left of the dealer
+  G.phase='play';let leader=left(G.dealer);
+  for(const p of G.players)p.say='';
+  while(G.players.some(p=>p.hand.length)){
+    while(!G.players[leader].hand.length)leader=left(leader);
+    G.trick=[];G.trickNo++;G.trickSize=G.players.filter(p=>p.hand.length).length;
+    let cur=leader;
+    for(let k=0;k<G.n;k++){
+      const p=G.players[cur];
+      if(p.hand.length){
+        G.turn=cur;render();
+        const led=G.trick.length?effSuit(G.trick[0].card,G.trump):null;
+        const legal=legalPlays(p.hand,led,G.trump);
+        let c;
+        if(p.human)c=await ask('play',{legal});
+        else{await pause(G.speed);c=botPlay(G,cur,legal,led);}
+        if(!legal.some(x=>sameCard(x,c)))throw new Error('illegal play '+cardName(c));
+        removeCard(p,c);G.trick.push({p:cur,card:c});
+      }
+      cur=left(cur);
+    }
+    const w=trickWinner(G.trick,G.trump);
+    G.players[w].tricks++;G.trickWinner=w;G.turn=null;
+    log(`${G.players[w].name} ${V(G.players[w],'takes','take')} trick ${G.trickNo} with ${cardName(G.trick.find(x=>x.p===w).card)}.`);
+    render();
+    await pause(HEADLESS?0:G.speed*1.5+(G.mode==='learning'?900:400));
+    G.lastTrick={plays:G.trick,winner:w};G.trickWinner=null;G.trick=[];leader=w;
+  }
+  // Score
+  for(const p of G.players){p.gain=scoreHand(p.bid,p.mode,p.tricks);p.score+=p.gain;}
+  G.phase='handEnd';G.turn=null;render();
+  if(G.players.some(p=>p.human))await ask('handEnd');
+  return true;
+}
+
+async function runGame(opts){
+  RUN++;pending=null;
+  const n=opts.n,name=(opts.name||'You').trim()||'You';
+  G.n=n;G.handNo=0;G.log=[];G.winner=null;G.trump=null;G.suitPile=[];G.trick=[];G.lastTrick=null;
+  const bots=shuffle(BOT_NAMES.slice()).slice(0,n-1);
+  G.players=[{name,human:!opts.allBots,score:0,hand:[],say:''},...bots.map(b=>({name:b,human:false,score:0,hand:[],say:''}))];
+  // You always deal the first hand; the deal moves left after that.
+  G.dealer=0;
+  while(true){
+    await runHand();
+    const max=Math.max(...G.players.map(p=>p.score));
+    const top=G.players.filter(p=>p.score===max);
+    if(max>=TARGET&&top.length===1){G.winner=top[0];G.phase='over';log(`${top[0].name} ${V(top[0],'wins','win')} with ${max}!`);render();return top[0];}
+    if(max>=TARGET)log(`Tie at ${max}. Everyone plays another hand.`);
+    G.dealer=left(G.dealer);
+    if(G.handNo>400)throw new Error('game did not end');
+  }
+}
+function startGame(opts){runGame(opts).catch(e=>{if(e!==ABORT)console.error(e);});}
+
+// ===== UI =====
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ui={players:3,name:'',bid:null,mode:'fuzzy',pitch:''};
+try{const s=JSON.parse(localStorage.getItem('fuzzyclubs')||'{}');if(s.players)ui.players=s.players;if(s.name)ui.name=s.name;if(s.mode)G.mode=s.mode;if(s.speed){G.speed=+s.speed;}}catch(e){}
+function savePrefs(){try{localStorage.setItem('fuzzyclubs',JSON.stringify({players:ui.players,name:ui.name,speed:G.speed,mode:G.mode}));}catch(e){}}
+
+function cardHTML(c,opts={}){
+  const role=opts.role&&G.mode==='learning'?cardRole(c,G.trump):'';
+  const hot=role==='Right bower'||role==='Left bower'||role==='Trump';
+  const cold=role.includes('farmer')||role.startsWith('Low');
+  const inner=`${opts.tag?`<span class="tag ${opts.tag==='Lose'?'lose':''}">${opts.tag}</span>`:''}<span class="tl">${rankName(c.r)}<s>${SYM[c.s]}</s></span><span class="mid">${SYM[c.s]}</span>${role?`<span class="role ${hot?'hot':cold?'cold':''}">${role.replace(' bower','').replace(' farmer',' farm.')}</span>`:''}`;
+  const cls=`card ${isRed(c.s)?'red':''} ${opts.cls||''}`;
+  const label=`${rankName(c.r)} of ${SNAME[c.s]}${role?', '+role:''}`;
+  if(opts.button)return `<button type="button" class="${cls}" data-card="${c.s}${c.r}" aria-label="${esc(label)}" ${opts.disabled?'disabled':''}>${inner}</button>`;
+  return `<div class="${cls}" role="img" aria-label="${esc(label)}">${inner}</div>`;
+}
+function findCard(hand,key){return hand.find(c=>c.s+c.r===key);}
+
+function statusText(){
+  const turnP=G.turn!=null?G.players[G.turn]:null;
+  const you=turnP&&turnP.human;
+  switch(G.phase){
+    case 'setup':return 'Pull up a chair.';
+    case 'suiting':
+      if(you)return pending&&pending.type==='suit'?(G.suitHigh?`Beat the ${cardName(G.suitHigh)} to become Suitor, or pass.`:'Play a club or a Jack to bid for trump, or pass.'):'Nothing you hold beats it. Passing.';
+      return `Suiting round. ${turnP?turnP.name+' is thinking.':''}`;
+    case 'trump':return you?'You are the Suitor. Call trump.':`${turnP.name} is the Suitor and is calling trump.`;
+    case 'bidding':return you?'How many tricks will you take?':`${turnP.name} is bidding.`;
+    case 'play':
+      if(G.trickWinner!=null)return `${G.players[G.trickWinner].name} ${V(G.players[G.trickWinner],'takes','take')} the trick.`;
+      return you?(G.trick.length?'Your play. Follow suit if you can.':'Your lead.'):`${turnP?turnP.name:''} to play.`;
+    case 'handEnd':return 'Hand over.';
+    case 'over':return `${G.winner.name} wins the game!`;
+  }
+  return '';
+}
+
+function renderSeat(p,i){
+  const tags=[];
+  if(i===G.dealer&&G.phase!=='firstDealer')tags.push('<span class="chip ghost">Dealer</span>');
+  if(i===G.suitor)tags.push('<span class="chip">Suitor</span>');
+  if(i===G.firstBidder)tags.push('<span class="chip ghost">First bidder</span>');
+  const bid=p.bid!=null?`<span>Bid <b>${p.bid} ${p.mode}</b></span>`:'';
+  const tricks=G.phase==='play'||G.phase==='handEnd'?`<span>Won <b>${p.tricks}</b></span>`:'';
+  const backs=p.hand.map(()=>'<i></i>').join('');
+  return `<div class="seat ${G.turn===i?'turn':''}">
+    <div class="nm"><span class="n">${esc(p.name)}</span>${tags.join('')}</div>
+    <div class="backs" aria-label="${p.hand.length} cards">${backs}</div>
+    <div class="meta"><span>Score <b>${p.score}</b></span>${bid}${tricks}</div>
+    <div class="bubble">${esc(p.say||'')}</div></div>`;
+}
+
+function render(){
+  if(HEADLESS)return;
+  const me=G.players.find(p=>p.human);
+  const meIdx=G.players.indexOf(me);
+  // Opponents, in seat order starting left of you
+  let opp='';
+  if(me)for(let k=1;k<G.n;k++){const i=(meIdx+k)%G.n;opp+=renderSeat(G.players[i],i);}
+  $('opps').innerHTML=G.players.length?opp:'';
+  $('status').textContent=G.players.length?statusText():'';
+  // Info chips
+  const infos=[];
+  if(G.players.length&&G.phase!=='firstDealer'){
+    infos.push(`<span class="info">Hand <b>${G.handNo}</b></span>`);
+    if(G.trump)infos.push(`<span class="info trump">Trump <b>${G.trump==='NT'?'No trump':SYM[G.trump]+' '+SNAME[G.trump]}</b></span>`);
+    if(G.phase==='play')infos.push(`<span class="info">Trick <b>${G.trickNo}</b></span>`);
+  }
+  $('infos').innerHTML=infos.join('');
+  // Pile
+  let pile='';
+  if(G.phase==='suiting'||G.phase==='trump'||(G.phase==='bidding')){
+    pile=G.suitPile.map((x,j)=>`<div class="played ${j===G.suitPile.length-1?'high':'old'}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
+    if(!pile)pile='<span class="note">Suiting bids land here. Clubs 3 to A, then any off Jack, then J♣, then 2♣.</span>';
+  }else if(G.phase==='play'||G.phase==='handEnd'){
+    const tr=G.trick.length?G.trick:(G.lastTrick?G.lastTrick.plays:[]);
+    const w=G.trick.length?G.trickWinner:(G.lastTrick?G.lastTrick.winner:null);
+    const old=!G.trick.length;
+    pile=tr.map(x=>`<div class="played ${x.p===w&&(G.trickWinner!=null||old)?'win':''} ${old?'old':''}">${cardHTML(x.card)}<span class="who">${esc(G.players[x.p].name)}</span></div>`).join('');
+  }
+  $('pile').innerHTML=pile;
+  // Me
+  if(me){
+    const tags=[];
+    if(meIdx===G.dealer&&G.phase!=='firstDealer')tags.push('<span class="chip ghost">Dealer</span>');
+    if(meIdx===G.suitor)tags.push('<span class="chip">Suitor</span>');
+    if(meIdx===G.firstBidder)tags.push('<span class="chip ghost">First bidder</span>');
+    $('me').classList.toggle('turn',G.turn===meIdx);
+    $('mehead').innerHTML=`<div class="nm" style="font-family:var(--display);font-weight:700;font-size:17px;display:flex;gap:6px;align-items:center">${esc(me.name)} ${tags.join('')}</div>
+      <div class="meta" style="font-size:13px;color:var(--muted);display:flex;gap:12px;font-variant-numeric:tabular-nums"><span>Score <b style="color:var(--ink)">${me.score}</b></span>${me.bid!=null?`<span>Bid <b style="color:var(--ink)">${me.bid} ${me.mode}</b></span>`:''}${G.phase==='play'||G.phase==='handEnd'?`<span>Won <b style="color:var(--ink)">${me.tricks}</b></span>`:''}</div>`;
+    const pt=pending&&pending.type;
+    const legal=(pt==='suit'||pt==='play')?pending.legal:null;
+    const learn=G.mode==='learning';
+    // Learning mode: when following, tag each playable card as winning or losing the trick so far.
+    let hints=null;
+    if(learn&&pt==='play'&&G.trick.length){
+      const led=effSuit(G.trick[0].card,G.trump);
+      const bestP=G.trick.reduce((a,x)=>power(x.card,G.trump,led)>power(a.card,G.trump,led)?x:a);
+      hints={led,bestP,list:legal.map(c=>({c,...explain(c,bestP.card,G.trump,led)}))};
+    }
+    $('hand').innerHTML=me.hand.map(c=>{
+      const isLegal=legal&&legal.some(x=>sameCard(x,c));
+      const h=hints&&isLegal?hints.list.find(x=>sameCard(x.c,c)):null;
+      return cardHTML(c,{button:true,role:true,cls:legal?(isLegal?'legal':'dim'):'',disabled:!isLegal,tag:h?(h.win?'Win':'Lose'):''});
+    }).join('');
+    const goal=()=>{
+      const need=me.bid-me.tricks;
+      const fz=me.mode==='fuzzy'?' (fuzzy, so one off either way still scores 3)':'';
+      if(need>0)return `You bid ${me.bid} and have ${me.tricks}. You want <span class="w">${need} more</span>${fz}.`;
+      return `You bid ${me.bid} and have ${me.tricks}. You want to <span class="l">lose</span> the rest${fz}.`;
+    };
+    // Actions
+    let act='';
+    if(pt==='suit'){
+      act=`<span class="lbl">Tap a glowing card to bid it (it leaves your hand).</span><button class="btn" type="button" data-act="pass">Pass</button>`;
+      if(learn){
+        const lines=[G.suitHigh?`To beat the ${cardName(G.suitHigh)} you need ${suitBidValue(G.suitHigh)>=80?(G.suitHigh.s==='C'?'the 2♣':'the J♣ or 2♣'):'a higher club, any Jack, or the 2♣'}.`:'Any club (3 to A), any Jack, or the 2♣ can open.',
+          'A club lets you call any suit. A Jack forces its own suit. The 2♣ can also call no trump.',
+          'Every card you bid is gone for the hand, so you will have fewer cards to take tricks with.',
+          'If everyone passes, clubs are trump.'];
+        act+=`<div class="hint">${lines.map(l=>`<span>${l}</span>`).join('')}</div>`;
+      }
+    }
+    else if(pt==='trump')act=`<span class="lbl">Call trump:</span>`+pending.opts.map(o=>`<button class="btn" type="button" data-trump="${o}">${o==='NT'?'No trump':SYM[o]+' '+SNAME[o]}</button>`).join('');
+    else if(pt==='bid'){
+      const max=pending.max;
+      if(ui.bid==null||ui.bid>max)ui.bid=Math.min(1,max);
+      let nums='';for(let k=0;k<=max;k++)nums+=`<button type="button" data-bid="${k}" aria-pressed="${ui.bid===k}">${k}</button>`;
+      act=`<span class="lbl">Tricks</span><div class="seg">${nums}</div>
+        <div class="seg"><button type="button" data-mode="exact" aria-pressed="${ui.mode==='exact'}">Exact · 7</button><button type="button" data-mode="fuzzy" aria-pressed="${ui.mode==='fuzzy'}">Fuzzy ±1 · 3</button></div>
+        <button class="btn primary" type="button" data-act="bid">Bid ${ui.bid} ${ui.mode}</button>`;
+      if(learn){
+        const e=estimateTricks(G,me),g=sureTricks(G,me);
+        act+=`<div class="hint"><span>Rough estimate for your hand: <b>about ${e.toFixed(1)} tricks</b>. Bowers, high trump and aces do most of the winning.</span>${g?`<span>You hold ${g} more card${g>1?'s':''} than anyone else, so your last ${g} trick${g>1?'s are':' is'} yours for free.</span>`:''}<span>Exact pays 7 only if you hit it. Fuzzy pays 3 if you are within one.</span></div>`;
+      }
+    }
+    else if(pt==='play'){
+      act=`<span class="lbl">${G.trick.length?'Tap a glowing card to play it.':'Tap any card to lead.'}</span>`;
+      if(learn){
+        const lines=[goal()];
+        if(hints){
+          const bp=hints.bestP;const winners=hints.list.filter(x=>x.win),losers=hints.list.filter(x=>!x.win);
+          const pw=c=>power(c,G.trump,hints.led);
+          lines.unshift(`Winning so far: <b>${cardName(bp.card)}</b> from ${esc(G.players[bp.p].name)} (${category(bp.card,G.trump,hints.led)}).`);
+          if(winners.length){const w=winners.sort((a,b)=>pw(a.c)-pw(b.c))[0];lines.push(`<span class="w">To win:</span> ${cardName(w.c)}, because ${w.why}.`);}
+          else lines.push(`<span class="w">To win:</span> nothing you can play beats it.`);
+          if(losers.length){const l=losers.sort((a,b)=>pw(b.c)-pw(a.c))[0];lines.push(`<span class="l">To lose:</span> ${cardName(l.c)}, because ${l.why}.`);}
+          else lines.push(`<span class="l">To lose:</span> every card you can play beats it.`);
+          const rem=G.trickSize-G.trick.length-1;
+          if(rem>0)lines.push(`${rem} player${rem>1?'s':''} still to play after you can change that.`);
+          if(legal.length<me.hand.length)lines.push(`You must follow ${SNAME[hints.led].toLowerCase()} since you have some.`);
+          else lines.push(`You have no ${SNAME[hints.led].toLowerCase()}, so any card is legal.`);
+        }else{
+          const pw=c=>power(c,G.trump,effSuit(c,G.trump));
+          const s=me.hand.slice().sort((a,b)=>pw(b)-pw(a));
+          lines.unshift(`You lead, so the suit you play sets the suit everyone must follow.`);
+          lines.push(`Strongest lead: <b>${cardName(s[0])}</b> (${category(s[0],G.trump,effSuit(s[0],G.trump))}). Weakest: <b>${cardName(s[s.length-1])}</b> (${category(s[s.length-1],G.trump,effSuit(s[s.length-1],G.trump))}).`);
+        }
+        act+=`<div class="hint">${lines.map(l=>`<span>${l}</span>`).join('')}</div>`;
+      }
+    }
+    else if(G.phase==='play'&&G.turn!==meIdx&&!me.hand.length)act='<span class="lbl">You are out of cards for this hand. Watch the rest play out.</span>';
+    $('actions').innerHTML=act;
+  }
+  renderScores();renderRank();
+  $('log').innerHTML=G.log.slice(-40).map(m=>`<div>${esc(m)}</div>`).join('');
+  $('log').scrollTop=1e6;
+  renderModal();
+}
+
+function renderScores(){
+  if(!G.players.length){$('scores').innerHTML='';return;}
+  const rows=G.players.slice().sort((a,b)=>b.score-a.score).map(p=>`<tr><td>${esc(p.name)}${p.human&&p.name!=='You'?' (you)':''}<div class="bar"><i style="width:${Math.min(100,p.score/TARGET*100)}%"></i></div></td><td class="num">${p.bid!=null?p.bid+' '+(p.mode==='exact'?'ex':'fz'):'–'}</td><td class="num">${G.phase==='play'||G.phase==='handEnd'?p.tricks:'–'}</td><td class="num"><b>${p.score}</b></td></tr>`).join('');
+  $('scores').innerHTML=`<table class="scores"><thead><tr><th>Player</th><th class="num">Bid</th><th class="num">Won</th><th class="num">Pts</th></tr></thead><tbody>${rows}</tbody></table><p class="note" style="margin:8px 0 0">Exact bid hit: 7. Fuzzy within one: 3. First to ${TARGET} outright wins.</p>`;
+}
+
+function renderRank(){
+  const t=G.trump;
+  let h='';
+  if(!t){
+    h=`<ol><li><b>Clubs 3 to A</b> (not the Jack), in order</li><li><b>J♥ J♦ J♠</b>, which beat any club but not each other</li><li><b>J♣</b> beats any other Jack</li><li><b>2♣</b> is the top bid and may call no trump</li></ol><p>That is the suiting order. If nobody suits, clubs are trump. In-play order appears here once trump is called.</p>`;
+  }else if(t==='NT'){
+    h=`<ol><li><b>Euchre cards (9 to A) of the suit led</b></li><li><b>Euchre cards of any other suit</b></li><li><b>Low cards (2 to 8) of the suit led</b></li><li><b>Everything else</b></li><li><b>Jacks, the lowest cards:</b> the Jack of the suit led, then J♠ J♥ J♣ J♦</li></ol><p>No trump: no bowers and no farmers. Jacks still follow suit as their own suit. Between equal cards of different suits, spades and hearts beat clubs and diamonds. If that still ties, the card played first wins.</p>`;
+  }else{
+    const mate=SUITS.find(s=>s!==t&&sameColor(s,t));
+    const others=SUITS.filter(s=>!sameColor(s,t));
+    const rf=others.find(s=>s==='S'||s==='H'),lf=others.find(s=>s==='C'||s==='D');
+    h=`<ol><li><b>Bowers:</b> J${SYM[t]} then J${SYM[mate]}</li><li><b>Trump:</b> A${SYM[t]} K${SYM[t]} Q${SYM[t]} 10${SYM[t]} … 2${SYM[t]}</li><li><b>Euchre cards (9 to A) of the suit led</b></li><li><b>Euchre cards of other suits</b></li><li><b>Low cards (2 to 8) of the suit led</b></li><li><b>Everything else</b></li><li><b>Farmers:</b> J${SYM[rf]} (right) then J${SYM[lf]} (left), the two lowest cards. A farmer of the suit led beats the other farmer.</li></ol><p>Equal cards of different suits: the ${isRed(t)?'red':'black'} suit wins, then spades and hearts beat clubs and diamonds. The left bower counts as a ${SNAME[t].toLowerCase().replace(/s$/,'')}.</p>`;
+  }
+  $('rank').innerHTML=h;
+}
+
+function renderModal(){
+  const m=$('modal'),s=$('sheet');
+  const pt=pending&&pending.type;
+  let h='';
+  if(ui.away){
+    h=`<h2>Welcome back</h2><p>You have a game in progress: hand ${G.handNo}, and your score is ${G.players.find(p=>p.human).score}. The bots waited for you.</p><div class="row"><button class="btn primary" type="button" data-act="resume">Continue this game</button><button class="btn" type="button" data-act="setup">Start a new game</button></div>`;
+  }else if(G.phase==='setup'){
+    let seg='';for(let k=3;k<=7;k++)seg+=`<button type="button" data-np="${k}" aria-pressed="${ui.players===k}">${k}</button>`;
+    h=`<h2>Fuzzy Clubs</h2><p>A trick-taking game for 3 to 7. Bid cards for trump, call how many tricks you will take, then try to land it. Exact bids score 7, fuzzy bids within one score 3.</p>
+      <label class="field" for="pname"><span>Your name</span><input type="text" id="pname" maxlength="20" placeholder="You" value="${esc(ui.name)}"></label>
+      <div class="field"><span>Players at the table</span><div class="seg">${seg}</div><small class="note">You plus ${ui.players-1} computer opponent${ui.players>2?'s':''}. One deck, 7 cards each.</small></div>
+      <button class="btn primary" type="button" data-act="start">Deal me in</button>`;
+  }else if(pt==='handEnd'||G.phase==='over'){
+    const rows=G.players.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${p.bid} ${p.mode}</td><td class="num">${p.tricks}</td><td class="num ${p.gain>0?'gain-pos':'gain-zero'}">${p.gain>0?'+'+p.gain:'0'}</td><td class="num"><b>${p.score}</b></td></tr>`).join('');
+    const tbl=`<table class="scores result"><thead><tr><th>Player</th><th class="num">Bid</th><th class="num">Won</th><th class="num">Hand</th><th class="num">Total</th></tr></thead><tbody>${rows}</tbody></table>`;
+    if(G.phase==='over'){
+      const youWon=G.winner.human;
+      h=`<h2>${youWon?'You win!':esc(G.winner.name)+' wins'}</h2><p>${G.winner.score} points after ${G.handNo} hands.</p>${tbl}<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-act="again">Play again</button><button class="btn" type="button" data-act="setup">Change table</button></div>`;
+    }else{
+      const max=Math.max(...G.players.map(p=>p.score));const top=G.players.filter(p=>p.score===max);
+      const tie=max>=TARGET&&top.length>1?`<p style="color:var(--brass)">Tie at ${max}. Everyone plays another hand.</p>`:'';
+      h=`<h2>Hand ${G.handNo} scored</h2><p>${G.trump==='NT'?'No trump':SNAME[G.trump]+' were trump'}${G.suitor!=null?', called by '+esc(G.players[G.suitor].name):', since nobody suited'}.</p>${tbl}${tie}<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-act="next">Next hand</button></div>`;
+    }
+  }
+  if(h){
+    const focusId=document.activeElement&&document.activeElement.id;
+    const key=G.phase+pt+ui.players+ui.away;
+    const small=window.innerWidth<=700;
+    m.classList.toggle('top',small);
+    if(s.dataset.key!==key){s.innerHTML=h;s.dataset.key=key;if(small)window.scrollTo(0,0);}
+    m.hidden=false;
+    if(focusId&&$(focusId))$(focusId).focus();
+  }else{m.hidden=true;s.dataset.key='';}
+}
+
+function setModeButtons(){$('mode-learning').setAttribute('aria-pressed',String(G.mode==='learning'));$('mode-playing').setAttribute('aria-pressed',String(G.mode==='playing'));}
+function boot(){
+  $('speed').value=String(G.speed);
+  if(!$('speed').value)$('speed').value='700';
+  G.speed=+$('speed').value;
+  setModeButtons();
+  // If the page sat in the background for a while (common in phone apps that keep pages alive),
+  // ask whether to continue the game in progress or start fresh.
+  let hiddenAt=0;
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){hiddenAt=Date.now();return;}
+    const active=G.players.length&&G.phase!=='setup'&&G.phase!=='over';
+    if(active&&hiddenAt&&Date.now()-hiddenAt>45000){ui.away=true;render();}
+  });
+  $('speed').addEventListener('change',e=>{G.speed=+e.target.value;savePrefs();});
+  $('newgame').addEventListener('click',()=>{ui.away=false;RUN++;pending=null;G.phase='setup';G.players=[];G.suitor=null;G.trump=null;G.log=[];render();});
+  document.addEventListener('input',e=>{if(e.target.id==='pname'){ui.name=e.target.value;savePrefs();}if(e.target.id==='mypitch')ui.pitch=e.target.value;});
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    const d=b.dataset;
+    if(d.gm){G.mode=d.gm;G.speed=d.gm==='learning'?2000:1200;$('speed').value=String(G.speed);setModeButtons();savePrefs();render();return;}
+    if(d.act==='resume'){ui.away=false;render();return;}
+    if(d.np){ui.players=+d.np;savePrefs();$('sheet').dataset.key='';render();return;}
+    if(d.act==='start'){ui.name=($('pname')||{}).value||ui.name;savePrefs();ui.pitch='';startGame({n:ui.players,name:ui.name});return;}
+    if(d.act==='again'){ui.pitch='';startGame({n:ui.players,name:ui.name});return;}
+    if(d.act==='setup'){ui.away=false;RUN++;pending=null;G.phase='setup';G.players=[];G.suitor=null;G.trump=null;G.log=[];render();return;}
+    if(!pending)return;
+    const pt=pending.type;
+    if(d.act==='next'&&pt==='handEnd'){answer(true);return;}
+    if(d.act==='pass'&&pt==='suit'){answer(null);return;}
+    if(d.trump&&pt==='trump'){answer(d.trump);return;}
+    if(d.bid!=null&&pt==='bid'){ui.bid=+d.bid;render();return;}
+    if(d.mode&&pt==='bid'){ui.mode=d.mode;render();return;}
+    if(d.act==='bid'&&pt==='bid'){answer({bid:ui.bid,mode:ui.mode});ui.bid=null;return;}
+    if(d.card&&(pt==='suit'||pt==='play')){
+      const me=G.players.find(p=>p.human);const c=findCard(me.hand,d.card);
+      if(c&&pending.legal.some(x=>sameCard(x,c)))answer(c);
+      return;
+    }
+  });
+  render();
+}
+if(!HEADLESS)boot();
+else globalThis.FC={G,runGame,power,trickWinner,canSuitBid,trumpOptions,effSuit,legalPlays,scoreHand,cardRole};
+</script>
+
+</body>
+</html>
