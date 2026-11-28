@@ -55,6 +55,7 @@ select,.btn{background:var(--rail-2);border:1px solid var(--line);border-radius:
 .chip.ghost{background:transparent;border:1px solid var(--brass);color:var(--brass)}
 .seat .meta{display:flex;gap:10px;font-size:12px;color:var(--muted);flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .seat .meta b{color:var(--ink);font-weight:700}
+.seat .cnt{display:none}
 .backs{display:flex;height:30px}
 .backs i{width:20px;height:28px;border-radius:3px;background:repeating-linear-gradient(45deg,#7a2a24 0 4px,#8f3a30 4px 8px);border:1.5px solid #f1eee4;margin-right:-9px;box-shadow:0 1px 2px rgba(0,0,0,.4)}
 .bubble{font-size:13px;background:var(--card);color:var(--card-ink);border-radius:10px;padding:4px 8px;align-self:flex-start;max-width:100%;overflow-wrap:anywhere}
@@ -80,7 +81,36 @@ select,.btn{background:var(--rail-2);border:1px solid var(--line);border-radius:
 .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-height:36px}
 .actions .lbl{font-size:13px;color:var(--muted)}
 .hand{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center;min-height:calc(var(--cw)*1.4 + 8px);padding-top:8px}
-@media (max-width:520px){:root{--cw:min(56px,calc((100vw - 96px)/7))}}
+@media (max-width:520px){
+  /* Phones: compact seats, smaller trick cards, and an overlapping hand so a whole trick fits on one screen */
+  .brand h1{font-size:22px}
+  header.top{padding-block:0 8px;gap:8px}
+  .controls{gap:6px;width:100%}
+  .controls label{font-size:0;gap:0}
+  .controls .seg button{padding:6px 10px}
+  .controls .btn,.controls select{padding:5px 8px;font-size:13px}
+  #newgame{margin-left:auto}
+  .table{padding:8px;border-width:4px;border-radius:16px;gap:8px}
+  .opps{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
+  .seat{padding:6px 8px;gap:3px}
+  .seat .nm{font-size:14px;flex-wrap:wrap;row-gap:2px}
+  .seat .nm .n{flex:none;max-width:100%}
+  .actions .seg button{padding:8px 6px;min-width:34px}
+  .actions .seg{flex-wrap:wrap}
+  .backs{display:none}
+  .seat .meta{font-size:11px;gap:2px 8px}
+  .seat .cnt{display:inline}
+  .bubble{font-size:12px;padding:2px 6px}
+  .center{min-height:0;gap:6px;padding:2px 0}
+  .status{font-size:16px}
+  .pile{min-height:0;gap:6px}
+  .pile .card{--cw:44px}
+  .played .who{font-size:11px;max-width:56px}
+  .me{padding:8px;gap:8px}
+  .hand{gap:0;--cw:min(54px,calc(100vw / 7 - 2px))}
+  .hand .card+.card{margin-left:-12px}
+  .hand .card .role{font-size:7px;padding-left:12px}
+}
 
 /* Cards */
 .card{width:var(--cw);height:calc(var(--cw)*1.4);background:var(--card);border-radius:8px;color:var(--card-ink);position:relative;box-shadow:0 2px 6px rgba(0,0,0,.35);border:1px solid var(--card-edge);font-family:var(--display);flex:none;padding:0;transition:transform .15s, box-shadow .15s, opacity .15s}
@@ -174,6 +204,7 @@ textarea{min-height:64px;resize:vertical}
         <div class="mehead" id="mehead"></div>
         <div class="actions" id="actions"></div>
         <div class="hand" id="hand"></div>
+        <div id="hintbox"></div>
       </section>
     </main>
     <aside class="rail">
@@ -554,7 +585,7 @@ function renderSeat(p,i){
   return `<div class="seat ${G.turn===i?'turn':''}">
     <div class="nm"><span class="n">${esc(p.name)}</span>${tags.join('')}</div>
     <div class="backs" aria-label="${p.hand.length} cards">${backs}</div>
-    <div class="meta"><span>Score <b>${p.score}</b></span>${bid}${tricks}</div>
+    <div class="meta"><span class="cnt">Cards <b>${p.hand.length}</b></span><span>Score <b>${p.score}</b></span>${bid}${tricks}</div>
     <div class="bubble">${esc(p.say||'')}</div></div>`;
 }
 
@@ -669,6 +700,12 @@ function render(){
     }
     else if(G.phase==='play'&&G.turn!==meIdx&&!me.hand.length)act='<span class="lbl">You are out of cards for this hand. Watch the rest play out.</span>';
     $('actions').innerHTML=act;
+    // Hints sit under the hand so your cards stay near the top of the screen.
+    const hb=$('actions').querySelector('.hint');$('hintbox').innerHTML='';if(hb)$('hintbox').appendChild(hb);
+    // On phones, bring your hand into view when it becomes your turn.
+    const turnKey=pt?pt+G.handNo+'-'+G.trickNo+'-'+G.turn:'';
+    if(turnKey&&turnKey!==ui.lastTurnKey&&window.innerWidth<=700){const r=$('hand').getBoundingClientRect();if(r.bottom>window.innerHeight||r.top<0)$('hand').scrollIntoView({block:'center',behavior:'smooth'});}
+    ui.lastTurnKey=turnKey;
   }
   renderScores();renderRank();
   $('log').innerHTML=G.log.slice(-40).map(m=>`<div>${esc(m)}</div>`).join('');
