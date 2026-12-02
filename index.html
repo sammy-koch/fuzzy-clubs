@@ -217,6 +217,12 @@ textarea{min-height:64px;resize:vertical}
 .result td.gain-pos{color:var(--good);font-weight:700}
 .result td.gain-zero{color:var(--bad)}
 .note{font-size:12px;color:var(--muted)}
+.sheet .code{font-family:var(--display);letter-spacing:.12em;color:var(--brass)}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.plist li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.plist li.note{border-style:dashed}
+.seg.tabs{width:100%}.seg.tabs button{flex:1}
+.seg button:disabled{opacity:.35;cursor:not-allowed}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
@@ -501,15 +507,20 @@ function explain(c,best,t,led){
 const HEADLESS=typeof document==='undefined';
 const ABORT={abort:true};
 let RUN=0;
-const G={mode:'learning',firstBidder:null,players:[],n:3,dealer:0,phase:'setup',suitPile:[],suitHigh:null,suitHighP:null,trump:null,suitor:null,trick:[],trickSize:0,trickNo:0,log:[],handNo:0,speed:700,winner:null,trickWinner:null,turn:null,lastTrick:null,pitches:null,firstCards:null};
+const G={me:0,waitingOn:[],mode:'learning',firstBidder:null,players:[],n:3,dealer:0,phase:'setup',suitPile:[],suitHigh:null,suitHighP:null,trump:null,suitor:null,trick:[],trickSize:0,trickNo:0,log:[],handNo:0,speed:700,winner:null,trickWinner:null,turn:null,lastTrick:null,pitches:null,firstCards:null};
 let pending=null;
+// Multiplayer state (filled in by the NET section below). G.me is the seat this browser sits in.
+const NET={role:null};
+// A seat is played by a person if it belongs to this browser, or to a friend who is still connected.
+const humanAt=i=>{const p=G.players[i];return !!p.human&&(i===G.me||!!p.connected);};
+function askSeat(i,type,extra){return i===G.me?ask(type,extra):NET.askRemote(i,type,extra);}
 const left=i=>(i+1)%G.n;
 function log(m){G.log.push(m);if(G.log.length>120)G.log.shift();}
 function say(p,m){p.say=m;}
 const V=(p,third,second)=>p.human&&p.name==='You'?second:third;
 async function pause(ms){const id=RUN;if(G.instant)ms=0;if(ms>0)await new Promise(r=>setTimeout(r,ms));else await Promise.resolve();
   // Bots wait while the page is in the background or the welcome-back screen is up.
-  while(!HEADLESS&&(document.hidden||ui.away))await new Promise(r=>setTimeout(r,300));
+  while(!HEADLESS&&!NET.role&&(document.hidden||ui.away))await new Promise(r=>setTimeout(r,300));
   if(id!==RUN)throw ABORT;}
 async function ask(type,extra){const id=RUN;const v=await new Promise(res=>{pending=Object.assign({type,resolve:res},extra||{});render();onYourTurn();});if(id!==RUN)throw ABORT;return v;}
 function answer(v){const p=pending;if(!p)return;pending=null;p.resolve(v);}
@@ -547,10 +558,10 @@ async function runHand(){
     const p=G.players[turn];G.turn=turn;render();
     const legal=p.hand.filter(c=>canSuitBid(c,G.suitHigh));
     let choice=null;
-    if(p.human)choice=await ask('suit',{legal});
+    if(humanAt(turn))choice=await askSeat(turn,'suit',{legal});
     else{await pause(G.speed);choice=botSuitBid(G,p);}
     if(choice){
-      removeCard(p,choice);G.suitPile.push({p:turn,card:choice});G.anim={p:turn,from:p.human?ui.fromRect:null};G.suitHigh=choice;G.suitHighP=turn;p.bidCount++;passes=0;
+      removeCard(p,choice);G.suitPile.push({p:turn,card:choice});G.anim={p:turn,from:turn===G.me?ui.fromRect:null};G.suitHigh=choice;G.suitHighP=turn;p.bidCount++;passes=0;
       say(p,`Suits with ${cardName(choice)}`);log(`${p.name} ${V(p,'suits','suit')} with ${cardName(choice)}.`);
     }else{
       passes++;say(p,'Pass');log(`${p.name} ${V(p,'passes','pass')}.`);
@@ -571,7 +582,7 @@ async function runHand(){
   G.phase='trump';G.turn=G.suitor;render();
   let t;
   if(opts.length===1){await pause(G.speed);t=opts[0];}
-  else if(sp.human)t=await ask('trump',{opts});
+  else if(humanAt(G.suitor))t=await askSeat(G.suitor,'trump',{opts});
   else{await pause(G.speed);t=botPickTrump(G,sp,opts);}
   G.trump=t;sortHands();
   say(sp,t==='NT'?'No trump!':`${SNAME[t]} are trump`);
@@ -586,7 +597,7 @@ async function runHand(){
   for(let k=0;k<G.n;k++){
     const p=G.players[turn];G.turn=turn;render();
     let b;
-    if(p.human)b=await ask('bid',{max:p.hand.length});
+    if(humanAt(turn))b=await askSeat(turn,'bid',{max:p.hand.length});
     else{await pause(G.speed);b=botTrickBid(G,p);}
     p.bid=b.bid;p.mode=b.mode;
     say(p,`${b.bid} ${b.mode}`);log(`${p.name} ${V(p,'bids','bid')} ${b.bid}, ${b.mode}.`);
@@ -607,10 +618,10 @@ async function runHand(){
         const led=G.trick.length?effSuit(G.trick[0].card,G.trump):null;
         const legal=legalPlays(p.hand,led,G.trump);
         let c;
-        if(p.human)c=await ask('play',{legal});
+        if(humanAt(cur))c=await askSeat(cur,'play',{legal});
         else{await pause(G.speed);c=botPlay(G,cur,legal,led);}
         if(!legal.some(x=>sameCard(x,c)))throw new Error('illegal play '+cardName(c));
-        removeCard(p,c);G.trick.push({p:cur,card:c});G.anim={p:cur,from:p.human?ui.fromRect:null};
+        removeCard(p,c);G.trick.push({p:cur,card:c});G.anim={p:cur,from:cur===G.me?ui.fromRect:null};
       }
       cur=left(cur);
     }
@@ -629,7 +640,13 @@ async function runHand(){
   // The game-winning hand goes straight to the final results; otherwise wait for Next hand.
   const max=Math.max(...G.players.map(p=>p.score));
   const over=max>=TARGET&&G.players.filter(p=>p.score===max).length===1;
-  if(!over&&G.players.some(p=>p.human))await ask('handEnd');
+  // Everyone at the table presses Next hand before the deal moves on.
+  if(!over){
+    const hs=G.players.map((p,i)=>i).filter(humanAt);
+    G.waitingOn=hs.slice();render();
+    await Promise.all(hs.map(i=>askSeat(i,'handEnd').then(()=>{G.waitingOn=G.waitingOn.filter(x=>x!==i);render();})));
+    G.waitingOn=[];
+  }
   return true;
 }
 
@@ -637,8 +654,16 @@ async function runGame(opts){
   RUN++;pending=null;
   const n=opts.n,name=(opts.name||'You').trim()||'You';
   G.n=n;G.handNo=0;G.log=[];G.winner=null;G.trump=null;G.suitPile=[];G.trick=[];G.lastTrick=null;
+  G.me=0;G.waitingOn=[];
+  if(opts.seats){
+    // Multiplayer: seat 0 is the host, then friends, then bots. Bots never share a name with a person.
+    const taken=new Set(opts.seats.filter(s=>!s.bot).map(s=>s.name));
+    const pool=shuffle(BOT_NAMES.filter(b=>!taken.has(b)));
+    G.players=opts.seats.map(s=>s.bot?{name:pool.shift()||'Bot',human:false,ai:makePersonality(),score:0,hand:[],say:''}:{name:s.name,human:true,cid:s.cid||null,connected:true,ai:null,score:0,hand:[],say:''});
+  }else{
   const bots=shuffle(BOT_NAMES.slice()).slice(0,n-1);
   G.players=[{name,human:!opts.allBots,ai:opts.allBots?makePersonality():null,score:0,hand:[],say:''},...bots.map(b=>({name:b,human:false,ai:makePersonality(),score:0,hand:[],say:''}))];
+  }
   // You always deal the first hand; the deal moves left after that.
   G.dealer=0;
   while(true){
@@ -675,7 +700,7 @@ function findCard(hand,key){return hand.find(c=>c.s+c.r===key);}
 
 function statusText(){
   const turnP=G.turn!=null?G.players[G.turn]:null;
-  const you=turnP&&turnP.human;
+  const you=turnP&&G.turn===G.me;
   switch(G.phase){
     case 'setup':return 'Pull up a chair.';
     case 'suiting':
@@ -693,7 +718,7 @@ function statusText(){
 }
 
 // Seat geometry: you sit at the bottom; play passes to your left, which is clockwise on screen.
-function seatAngle(i){const me=Math.max(0,G.players.findIndex(p=>p.human));const k=(i-me+G.n)%G.n;return k*2*Math.PI/G.n;}
+function seatAngle(i){const me=G.me;const k=(i-me+G.n)%G.n;return k*2*Math.PI/G.n;}
 function ringPos(i,rx,ry,da){const a=seatAngle(i)+(da||0);return {x:50-rx*Math.sin(a),y:50+ry*Math.cos(a)};}
 function tilt(c){return ((c.r*7+'SHCD'.indexOf(c.s)*13)%13)-6;}
 function renderSeat(p,i){
@@ -707,17 +732,19 @@ function renderSeat(p,i){
   const stack='<i></i>'.repeat(Math.min(p.tricks||0,6)).replace(/<i><\/i>/g,(m,o)=>m);
   let st='';for(let k=0;k<Math.min(p.tricks||0,6);k++)st+=`<i style="left:${k*1.5}px;top:${-k*1.5}px"></i>`;
   const tp=`<span class="tp" title="Tricks won"><span class="stack">${st}</span>Won ${p.tricks||0}</span>`;
-  return `<div class="seat ${G.turn===i?'turn':''} ${p.human?'bottom':''}" data-seat="${i}" style="left:${pos.x}%;top:${pos.y}%">
+  const away=p.human&&i!==G.me&&NET.role&&!p.connected?'<span class="chip ghost" title="Disconnected, a bot is playing for them">Away</span>':'';
+  return `<div class="seat ${G.turn===i?'turn':''} ${i===G.me?'bottom':''}" data-seat="${i}" style="left:${pos.x}%;top:${pos.y}%">
     <div class="bubble">${esc(p.say||'')}</div>
-    <div class="nm"><span class="n">${esc(p.name)}</span>${tags.join('')}</div>
-    <div class="row2">${p.human?`<span class="meta"><span>Cards <b>${shown}</b></span></span>`:`<span class="fan" aria-label="${shown} cards">${'<i></i>'.repeat(shown)}</span>`}${G.phase==='play'||G.phase==='handEnd'?tp:''}</div>
+    <div class="nm"><span class="n">${esc(p.name)}</span>${tags.join('')}${away}</div>
+    <div class="row2">${i===G.me?`<span class="meta"><span>Cards <b>${shown}</b></span></span>`:`<span class="fan" aria-label="${shown} cards">${'<i></i>'.repeat(shown)}</span>`}${G.phase==='play'||G.phase==='handEnd'?tp:''}</div>
     <div class="meta"><span>Pts <b>${p.score}</b></span>${bid}</div></div>`;
 }
 
 function render(){
   if(HEADLESS)return;
-  const me=G.players.find(p=>p.human);
-  const meIdx=G.players.indexOf(me);
+  const me=G.players[G.me];
+  const meIdx=G.me;
+  try{document.title=pending&&NET.role?'Your turn · Fuzzy Clubs':'Fuzzy Clubs';}catch(e){}
   $('status').textContent=G.players.length?statusText():'';
   const infos=[];
   if(G.players.length){
@@ -842,11 +869,12 @@ function render(){
   $('log').innerHTML=G.log.slice(-40).map(m=>`<div>${esc(m)}</div>`).join('');
   $('log').scrollTop=1e6;
   renderModal();
+  if(NET.role==='host')NET.broadcast();
 }
 
 function renderScores(){
   if(!G.players.length){$('scores').innerHTML='';return;}
-  const rows=G.players.slice().sort((a,b)=>b.score-a.score).map(p=>`<tr><td>${esc(p.name)}${p.human&&p.name!=='You'?' (you)':''}<div class="bar"><i style="width:${Math.min(100,p.score/TARGET*100)}%"></i></div></td><td class="num">${p.bid!=null?p.bid+' '+(p.mode==='exact'?'ex':'fz'):'–'}</td><td class="num">${G.phase==='play'||G.phase==='handEnd'?p.tricks:'–'}</td><td class="num"><b>${p.score}</b></td></tr>`).join('');
+  const rows=G.players.slice().sort((a,b)=>b.score-a.score).map(p=>`<tr><td>${esc(p.name)}${p===G.players[G.me]&&p.name!=='You'?' (you)':''}<div class="bar"><i style="width:${Math.min(100,p.score/TARGET*100)}%"></i></div></td><td class="num">${p.bid!=null?p.bid+' '+(p.mode==='exact'?'ex':'fz'):'–'}</td><td class="num">${G.phase==='play'||G.phase==='handEnd'?p.tricks:'–'}</td><td class="num"><b>${p.score}</b></td></tr>`).join('');
   $('scores').innerHTML=`<table class="scores"><thead><tr><th>Player</th><th class="num">Bid</th><th class="num">Won</th><th class="num">Pts</th></tr></thead><tbody>${rows}</tbody></table><p class="note" style="margin:8px 0 0">Exact bid hit: 7. Fuzzy within one: 3. First to ${TARGET} outright wins.</p>`;
 }
 
@@ -870,32 +898,43 @@ function renderModal(){
   const m=$('modal'),s=$('sheet');
   const pt=pending&&pending.type;
   let h='';
-  if(ui.away){
-    h=`<h2>Welcome back</h2><p>You have a game in progress: hand ${G.handNo}, and your score is ${G.players.find(p=>p.human).score}. The bots waited for you.</p><div class="row"><button class="btn primary" type="button" data-act="resume">Continue this game</button><button class="btn" type="button" data-act="setup">Start a new game</button></div>`;
+  const net=NET.role?netModal():null;
+  if(net!==null){
+    h=net;
+  }else if(ui.away){
+    h=`<h2>Welcome back</h2><p>You have a game in progress: hand ${G.handNo}, and your score is ${G.players[G.me].score}. The bots waited for you.</p><div class="row"><button class="btn primary" type="button" data-act="resume">Continue this game</button><button class="btn" type="button" data-act="setup">Start a new game</button></div>`;
+  }else if(G.phase==='setup'&&ui.screen==='friends'){
+    h=friendsScreen();
   }else if(G.phase==='setup'){
     let seg='';for(let k=3;k<=7;k++)seg+=`<button type="button" data-np="${k}" aria-pressed="${ui.players===k}">${k}</button>`;
-    h=`<h2>Fuzzy Clubs</h2><p>A trick-taking game for 3 to 7. Bid cards for trump, call how many tricks you will take, then try to land it. Exact bids score 7, fuzzy bids within one score 3.</p>
+    h=`${screenTabs()}<h2>Fuzzy Clubs</h2><p>A trick-taking game for 3 to 7. Bid cards for trump, call how many tricks you will take, then try to land it. Exact bids score 7, fuzzy bids within one score 3.</p>
       <label class="field" for="pname"><span>Your name</span><input type="text" id="pname" maxlength="20" placeholder="You" value="${esc(ui.name)}"></label>
       <div class="field"><span>Players at the table</span><div class="seg">${seg}</div><small class="note">You plus ${ui.players-1} computer opponent${ui.players>2?'s':''}. One deck, 7 cards each.</small></div>
       <div class="field"><span>Mode</span><div class="seg"><button type="button" data-gm="learning" aria-pressed="${G.mode==='learning'}">Learning</button><button type="button" data-gm="playing" aria-pressed="${G.mode==='playing'}">Playing</button></div><small class="note">${G.mode==='learning'?'Slower bots, card labels and tips on every play.':'No hints or highlights. You can switch any time from the top bar.'}</small></div>
       <button class="btn primary" type="button" data-act="start">Deal me in</button>`;
-  }else if(pt==='handEnd'||G.phase==='over'){
+  }else if(G.phase==='handEnd'&&(pt==='handEnd'||G.waitingOn.length)||G.phase==='over'){
     const rows=G.players.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${p.bid} ${p.mode}</td><td class="num">${p.tricks}</td><td class="num ${p.gain>0?'gain-pos':'gain-zero'}">${p.gain>0?'+'+p.gain:'0'}</td><td class="num"><b>${p.score}</b></td></tr>`).join('');
     const tbl=`<table class="scores result"><thead><tr><th>Player</th><th class="num">Bid</th><th class="num">Won</th><th class="num">Hand</th><th class="num">Total</th></tr></thead><tbody>${rows}</tbody></table>`;
     if(G.phase==='over'){
-      const youWon=G.winner.human;
-      h=`<h2>${youWon?'You win!':esc(G.winner.name)+' wins'}</h2><p>${G.winner.score} points after ${G.handNo} hands.</p>${tbl}<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-act="again">Play again</button><button class="btn" type="button" data-act="setup">Change table</button></div>`;
+      const youWon=G.players.indexOf(G.winner)===G.me;
+      const btns=NET.role==='client'?`<p class="note">Waiting for ${esc(NET.hostName||'the host')} to start another game.</p><button class="btn" type="button" data-act="leave">Leave</button>`
+        :NET.role==='host'?`<button class="btn primary" type="button" data-act="again">Play again</button><button class="btn" type="button" data-act="tolobby">Back to lobby</button>`
+        :`<button class="btn primary" type="button" data-act="again">Play again</button><button class="btn" type="button" data-act="setup">Change table</button>`;
+      h=`<h2>${youWon?'You win!':esc(G.winner.name)+' wins'}</h2><p>${G.winner.score} points after ${G.handNo} hands.</p>${tbl}<div class="row" style="margin-top:14px">${btns}</div>`;
     }else{
       const max=Math.max(...G.players.map(p=>p.score));const top=G.players.filter(p=>p.score===max);
       const tie=max>=TARGET&&top.length>1?`<p style="color:var(--brass)">Tie at ${max}. Everyone plays another hand.</p>`:'';
-      h=`<h2>Hand ${G.handNo} scored</h2><p>${G.trump==='NT'?'No trump':SNAME[G.trump]+' were trump'}${G.suitor!=null?', called by '+esc(G.players[G.suitor].name):', since nobody suited'}.</p>${tbl}${tie}<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-act="next">Next hand</button></div>`;
+      const others=G.waitingOn.filter(i=>i!==G.me).map(i=>esc(G.players[i].name));
+      const wait=others.length&&NET.role?`<p class="note" style="margin:10px 0 0">Waiting for ${others.join(', ')} to press Next hand.</p>`:'';
+      const nextBtn=pt==='handEnd'?`<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-act="next">Next hand</button></div>`:'';
+      h=`<h2>Hand ${G.handNo} scored</h2><p>${G.trump==='NT'?'No trump':SNAME[G.trump]+' were trump'}${G.suitor!=null?', called by '+esc(G.players[G.suitor].name):', since nobody suited'}.</p>${tbl}${tie}${nextBtn}${wait}`;
     }
   }
   // Hand results sit under the table so the last trick stays in view.
-  if(pt==='handEnd'&&G.phase!=='over'){$('actions').innerHTML=`<div class="sheet inline">${h}</div>`;h='';}
+  if(G.phase==='handEnd'&&h&&net===null&&!ui.away){$('actions').innerHTML=`<div class="sheet inline">${h}</div>`;h='';}
   if(h){
     const focusId=document.activeElement&&document.activeElement.id;
-    const key=G.phase+pt+ui.players+ui.away+G.mode;
+    const key=G.phase+pt+ui.players+ui.away+G.mode+ui.screen+ui.netKey()+ui.netBusy+ui.netErr+(ui.copied?1:0);
     const small=window.innerWidth<=700;
     m.classList.toggle('top',small);
     if(s.dataset.key!==key){s.innerHTML=h;s.dataset.key=key;if(small)window.scrollTo(0,0);}
@@ -909,7 +948,7 @@ function renderModal(){
 function animOK(){if(G.instant)return false;try{return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return true;}}
 function seatRect(i){
   const p=G.players[i];
-  if(p&&p.human)return $('hand').getBoundingClientRect();
+  if(p&&i===G.me)return $('hand').getBoundingClientRect();
   const s=document.querySelector(`.seat[data-seat="${i}"]`);if(!s)return null;
   const b=s.querySelector('.fan');const r=b&&b.getBoundingClientRect();
   return r&&r.width>0?r:s.getBoundingClientRect();
@@ -951,7 +990,7 @@ async function dealAnimation(){
       const el=document.createElement('div');el.className='card back fly';
       el.style.width=cw+'px';el.style.height=cw*1.4+'px';el.style.left=(from.x-cw/2)+'px';el.style.top=(from.y-cw*.7)+'px';
       document.body.appendChild(el);
-      const an=el.animate([{transform:'translate(0,0) rotate(-8deg) scale(.7)'},{transform:`translate(${to.x-from.x}px,${to.y-from.y}px) rotate(${(Math.random()*16-8).toFixed(1)}deg) scale(${p.human?1:.5})`}],{duration:320,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'});
+      const an=el.animate([{transform:'translate(0,0) rotate(-8deg) scale(.7)'},{transform:`translate(${to.x-from.x}px,${to.y-from.y}px) rotate(${(Math.random()*16-8).toFixed(1)}deg) scale(${i===G.me?1:.5})`}],{duration:320,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'});
       an.onfinish=()=>{el.remove();p.shown++;render();};
       await pause(gap);
     }
@@ -965,7 +1004,7 @@ function setModeButtons(){document.body.classList.toggle('playing',G.mode==='pla
 const cardStr=c=>c?rankName(c.r)+c.s:null;
 function parseCard(s,hand){if(typeof s!=='string')return null;s=s.trim().toUpperCase();return hand.find(c=>cardStr(c)===s)||null;}
 function labState(){
-  const me=G.players.find(p=>p.human),meIdx=G.players.indexOf(me);
+  const me=G.players[G.me],meIdx=G.me;
   const pt=pending&&pending.type;
   return {
     phase:G.phase,waitingFor:pt||null,you:meIdx,handNo:G.handNo,dealer:G.dealer,suitor:G.suitor,firstBidder:G.firstBidder,
@@ -973,7 +1012,7 @@ function labState(){
     suitPile:G.suitPile.map(x=>({player:x.p,card:cardStr(x.card)})),
     trick:G.trick.map(x=>({player:x.p,card:cardStr(x.card)})),
     playedThisHand:(G.played||[]).map(cardStr),
-    players:G.players.map((p,i)=>({seat:i,name:p.name,you:!!p.human,score:p.score,bid:p.bid,mode:p.mode,tricksWon:p.tricks||0,cardsInHand:p.hand.length})),
+    players:G.players.map((p,i)=>({seat:i,name:p.name,you:i===G.me,score:p.score,bid:p.bid,mode:p.mode,tricksWon:p.tricks||0,cardsInHand:p.hand.length})),
     hand:me?me.hand.map(cardStr):[],
     legal:(pt==='suit'||pt==='play')?pending.legal.map(cardStr):pt==='trump'?pending.opts.slice():pt==='bid'?{maxBid:pending.max,modes:['exact','fuzzy']}:pt==='handEnd'?['next']:[],
     winner:G.winner?G.winner.name:null,target:TARGET,
@@ -982,7 +1021,7 @@ function labState(){
 }
 function labAct(move){
   if(!pending)return {ok:false,error:'Not your turn. Check state().waitingFor.'};
-  const pt=pending.type,me=G.players.find(p=>p.human);
+  const pt=pending.type,me=G.players[G.me];
   if(pt==='suit'){
     if(move==null||String(move).toLowerCase()==='pass'){answer(null);return {ok:true};}
     const c=parseCard(move,me.hand);if(!c||!pending.legal.some(x=>sameCard(x,c)))return {ok:false,error:'That card cannot be bid now.'};
@@ -1005,7 +1044,7 @@ function onYourTurn(){
   if(HEADLESS||!pending)return;
   const pt=pending.type;
   if(ui.autoSeat){
-    const me=G.players.find(p=>p.human),i=G.players.indexOf(me);
+    const me=G.players[G.me],i=G.me;
     if(!me.ai)me.ai=makePersonality();
     setTimeout(()=>{if(!pending||pending.type!==pt)return;
       if(pt==='suit')answer(botSuitBid(G,me));
@@ -1031,13 +1070,362 @@ if(!HEADLESS){
     help:'state() reads the table; act(move) plays for you when state().waitingFor is set; onTurn(fn) calls fn(state) on each of your turns; newGame({players:3..7}); setInstant(true) removes all delays.'
   };
 }
+// ---- Multiplayer ----
+// Peer to peer, no accounts: the host's browser runs the game (bots included) and is the only source of truth.
+// Friends connect to the host over WebRTC (PeerJS's free public broker finds them by lobby code),
+// send their moves, and get back a view of the table that shows only their own hand.
+const PEER_SRC='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+const PEER_PREFIX='fuzzyclubs-v1-';
+const CODE_CHARS='ABCDEFGHJKMNPQRSTUVWXYZ';
+ui.screen='solo';ui.code='';ui.netErr='';ui.netBusy='';
+ui.netKey=()=>NET.role?JSON.stringify([NET.role,NET.status,NET.code,NET.role==='host'&&NET.lobby?lobbyMsg():NET.lobby,NET.hostName]):'';
+function myCid(){
+  try{let c=localStorage.getItem('fuzzyclubs-cid');if(!c){c=Math.random().toString(36).slice(2,12);localStorage.setItem('fuzzyclubs-cid',c);}return c;}
+  catch(e){return NET.cidMem||(NET.cidMem=Math.random().toString(36).slice(2,12));}
+}
+function loadPeer(){
+  if(window.Peer)return Promise.resolve();
+  return new Promise((res,rej)=>{const s=document.createElement('script');s.src=PEER_SRC;s.onload=()=>res();s.onerror=()=>rej(new Error('Could not load the multiplayer library. Check your connection.'));document.head.appendChild(s);});
+}
+const keyOf=c=>c?c.s+c.r:null;
+function mpName(){const n=(ui.name||'').trim().slice(0,20);return n&&n.toLowerCase()!=='you'?n:'Player';}
+function netReset(delay){
+  clearInterval(NET.timer);
+  const peer=NET.peer;
+  if(peer)setTimeout(()=>{try{peer.destroy();}catch(e){}},delay||0);
+  for(const k of Object.keys(NET))if(k!=='cidMem')delete NET[k];
+  NET.role=null;NET.chain=Promise.resolve();Object.assign(NET,netApi);
+}
+function goSetup(screen){
+  RUN++;pending=null;ui.away=false;G.phase='setup';G.players=[];G.suitor=null;G.trump=null;G.log=[];G.me=0;G.waitingOn=[];
+  ui.screen=screen||'solo';updateTopBar();render();
+}
+function updateTopBar(){
+  $('newgame').textContent=NET.role?'Leave':'New game';
+  $('speed').closest('label').hidden=NET.role==='client';
+}
+function send(conn,m){try{if(conn&&conn.open)conn.send(m);}catch(e){}}
+
+// ---------- Host ----------
+function lobbyMsg(){return {t:'lobby',code:NET.code,host:NET.lobby.humans[0].name,humans:NET.lobby.humans.map(h=>h.name),bots:NET.lobby.bots};}
+function fixBots(){const L=NET.lobby,h=L.humans.length;L.bots=Math.max(3-h,Math.min(7-h,L.bots));}
+function hostBroadcastLobby(){fixBots();const m=lobbyMsg();NET.hostName=m.host;for(const h of NET.lobby.humans)if(h.conn)send(h.conn,m);render();}
+async function createLobby(){
+  ui.netErr='';ui.netBusy='Opening a lobby…';render();
+  try{await loadPeer();}catch(e){ui.netBusy='';ui.netErr=e.message;render();return;}
+  const tryOpen=(left)=>{
+    const code=Array.from({length:4},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join('');
+    const peer=new Peer(PEER_PREFIX+code);
+    peer.on('open',()=>{
+      netReset();NET.role='host';NET.peer=peer;NET.code=code;NET.status='lobby';NET.conns={};NET.waits={};NET.seq=0;NET.lastSent={};NET.seen={};
+      NET.lobby={humans:[{name:mpName(),cid:'host',conn:null}],bots:2};
+      peer.on('connection',hostConn);
+      peer.on('disconnected',()=>{try{peer.reconnect();}catch(e){}}); // lost the broker: existing games keep going, rejoins need it back
+      NET.timer=setInterval(hostTick,4000);
+      ui.netBusy='';ui.screen='lobby';G.me=0;updateTopBar();hostBroadcastLobby();
+    });
+    peer.on('error',e=>{
+      if(NET.peer===peer){if(e.type==='network'||e.type==='server-error')console.warn(e);return;}
+      try{peer.destroy();}catch(_){}
+      if(e.type==='unavailable-id'&&left>0)return tryOpen(left-1);
+      ui.netBusy='';ui.netErr='Could not open a lobby ('+(e.type||e.message)+'). Try again in a moment.';render();
+    });
+  };
+  tryOpen(4);
+}
+function hostConn(conn){
+  conn.on('data',m=>{try{hostMsg(conn,m);}catch(e){console.error(e);}});
+  conn.on('close',()=>hostDrop(conn));
+  conn.on('error',()=>hostDrop(conn));
+}
+function uniqueName(name){
+  const used=new Set([...NET.lobby.humans.map(h=>h.name.toLowerCase())]);
+  if(!used.has(name.toLowerCase()))return name;
+  for(let k=2;;k++){const n=name.slice(0,17)+' '+k;if(!used.has(n.toLowerCase()))return n;}
+}
+function hostMsg(conn,m){
+  if(!m||typeof m!=='object')return;
+  if(conn.cid)NET.seen[conn.cid]=Date.now();
+  if(m.t==='hello'){
+    const cid=String(m.cid||'').slice(0,20)||Math.random().toString(36).slice(2);
+    const nm=String(m.name||'Player').trim().slice(0,20)||'Player';
+    conn.cid=cid;NET.seen[cid]=Date.now();
+    if(NET.status==='game'){
+      // Only people already in this game can come back to it.
+      const i=G.players.findIndex(p=>p.cid===cid);
+      if(i<0){send(conn,{t:'err',msg:'That game has already started. Ask the host to go back to the lobby so you can join.'});setTimeout(()=>conn.close(),500);return;}
+      const old=NET.conns[cid];NET.conns[cid]=conn;if(old&&old!==conn)try{old.close();}catch(e){}
+      const p=G.players[i];
+      if(!p.connected){p.connected=true;log(`${p.name} is back.`);}
+      send(conn,{t:'welcome',code:NET.code,host:NET.hostName,seat:i});
+      NET.lastSent[cid]='';render();flushBroadcast();
+      if(NET.waits[i])sendAsk(i);
+      return;
+    }
+    const ex=NET.lobby.humans.find(h=>h.cid===cid);
+    if(ex){if(ex.conn&&ex.conn!==conn)try{ex.conn.close();}catch(e){}ex.conn=conn;}
+    else{
+      if(NET.lobby.humans.length>=7){send(conn,{t:'err',msg:'That lobby is full (7 players).'});setTimeout(()=>conn.close(),500);return;}
+      NET.lobby.humans.push({name:uniqueName(nm),cid,conn});
+    }
+    NET.conns[cid]=conn;
+    send(conn,{t:'welcome',code:NET.code,host:NET.hostName});
+    hostBroadcastLobby();
+    return;
+  }
+  if(m.t==='pong')return;
+  if(m.t==='leave'){hostDrop(conn,true);return;}
+  if(m.t==='answer'){
+    const i=G.players.findIndex(p=>p.cid===conn.cid);if(i<0)return;
+    const w=NET.waits[i];if(!w||w.id!==m.id)return;
+    const v=parseAnswer(i,w,m.v);
+    if(v===undefined){sendAsk(i);return;} // not a legal move: ask again
+    delete NET.waits[i];w.resolve(v);
+  }
+}
+function parseAnswer(i,w,v){
+  const p=G.players[i],x=w.extra||{};
+  if(w.type==='suit'){if(v==null)return null;const c=findCard(p.hand,String(v));return c&&x.legal.some(y=>sameCard(y,c))?c:undefined;}
+  if(w.type==='play'){const c=findCard(p.hand,String(v));return c&&x.legal.some(y=>sameCard(y,c))?c:undefined;}
+  if(w.type==='trump')return x.opts.includes(v)?v:undefined;
+  if(w.type==='bid'){if(!v||!(Number.isInteger(v.bid)&&v.bid>=0&&v.bid<=x.max)||!['exact','fuzzy'].includes(v.mode))return undefined;return {bid:v.bid,mode:v.mode};}
+  if(w.type==='handEnd')return true;
+}
+function botAnswer(i,w){
+  const p=G.players[i];if(!p.ai)p.ai=makePersonality();
+  const x=w.extra||{};
+  if(w.type==='suit')return botSuitBid(G,p);
+  if(w.type==='trump')return botPickTrump(G,p,x.opts);
+  if(w.type==='bid')return botTrickBid(G,p);
+  if(w.type==='play')return botPlay(G,i,x.legal,G.trick.length?effSuit(G.trick[0].card,G.trump):null);
+  return true;
+}
+function hostDrop(conn,left){
+  const cid=conn.cid;if(!cid||NET.role!=='host')return;
+  if(NET.conns[cid]!==conn)return; // an older connection from someone who already reconnected
+  delete NET.conns[cid];
+  try{conn.close();}catch(e){}
+  if(NET.status!=='game'){NET.lobby.humans=NET.lobby.humans.filter(h=>h.cid!==cid);hostBroadcastLobby();return;}
+  const i=G.players.findIndex(p=>p.cid===cid);if(i<0)return;
+  const p=G.players[i];
+  if(!p.connected)return;
+  p.connected=false;if(!p.ai)p.ai=makePersonality();
+  log(left?`${p.name} left. A bot plays their seat.`:`${p.name} lost connection. A bot plays for them until they come back.`);
+  if(left)p.cid=null;
+  const w=NET.waits[i];
+  if(w){delete NET.waits[i];setTimeout(()=>w.resolve(botAnswer(i,w)),G.instant?0:Math.min(G.speed,800));}
+  if(left)NET.lobby.humans=NET.lobby.humans.filter(h=>h.cid!==cid);
+  render();
+}
+function hostTick(){
+  const now=Date.now();
+  for(const cid in NET.conns){
+    const c=NET.conns[cid];send(c,{t:'ping'});
+    if(now-(NET.seen[cid]||now)>16000)hostDrop(c);
+  }
+}
+function snapFor(seat){
+  return {t:'snap',me:seat,n:G.n,dealer:G.dealer,phase:G.phase,handNo:G.handNo,trump:G.trump,suitor:G.suitor,firstBidder:G.firstBidder,
+    suitHigh:G.suitHigh,suitHighP:G.suitHighP,suitPile:G.suitPile,trick:G.trick,trickNo:G.trickNo,trickSize:G.trickSize,trickWinner:G.trickWinner,
+    turn:G.turn,played:G.played||[],log:G.log.slice(-40),winner:G.winner?G.players.indexOf(G.winner):null,waitingOn:G.waitingOn||[],
+    players:G.players.map((p,i)=>({name:p.name,human:!!p.human,connected:i===0||!!p.connected,score:p.score,bid:p.bid,mode:p.mode,tricks:p.tricks||0,say:p.say||'',gain:p.gain,count:p.hand.length})),
+    hand:G.players[seat].hand};
+}
+function flushBroadcast(){
+  NET.bq=false;
+  if(NET.role!=='host'||NET.status!=='game')return;
+  G.players.forEach((p,i)=>{
+    if(i===G.me||!p.cid||!p.connected)return;
+    const c=NET.conns[p.cid];if(!c)return;
+    const m=snapFor(i),k=JSON.stringify(m);
+    if(NET.lastSent[p.cid]===k)return;
+    NET.lastSent[p.cid]=k;send(c,m);
+  });
+}
+function sendAsk(i){
+  const w=NET.waits[i],p=G.players[i];if(!w)return;
+  flushBroadcast();
+  const x=w.extra||{};
+  send(NET.conns[p.cid],{t:'ask',id:w.id,type:w.type,legal:x.legal?x.legal.map(keyOf):null,opts:x.opts||null,max:x.max!=null?x.max:null});
+}
+function hostStart(){
+  const L=NET.lobby;fixBots();
+  const total=L.humans.length+L.bots;if(total<3||total>7)return;
+  NET.status='game';NET.lastSent={};NET.waits={};
+  const seats=[...L.humans.map((h,k)=>({name:h.name,cid:k===0?null:h.cid})),...Array.from({length:L.bots},()=>({bot:true}))];
+  for(const h of L.humans)if(h.conn)send(h.conn,{t:'start'});
+  updateTopBar();
+  startGame({n:total,seats});
+}
+function hostAgain(){
+  NET.lobby.humans=NET.lobby.humans.filter((h,k)=>k===0||NET.conns[h.cid]);
+  hostStart();
+}
+function hostToLobby(){
+  RUN++;pending=null;NET.waits={};NET.status='lobby';
+  // People who dropped during the game are gone from the lobby.
+  NET.lobby.humans=NET.lobby.humans.filter((h,k)=>k===0||NET.conns[h.cid]);
+  G.phase='setup';G.players=[];G.log=[];G.trump=null;G.suitor=null;G.waitingOn=[];ui.screen='lobby';
+  hostBroadcastLobby();
+}
+
+// ---------- Friend (client) ----------
+async function joinLobby(code,isRetry){
+  code=String(code||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,4);
+  if(code.length!==4){ui.netErr='Lobby codes are 4 letters.';render();return;}
+  ui.netErr='';ui.netBusy=isRetry?'Reconnecting…':'Looking for lobby '+code+'…';render();
+  try{await loadPeer();}catch(e){ui.netBusy='';ui.netErr=e.message;render();return;}
+  const inGame=isRetry&&NET.role==='client'&&G.phase!=='setup';
+  if(NET.role==='client'){clearInterval(NET.timer);try{NET.peer.destroy();}catch(e){}}
+  else netReset();
+  NET.role='client';NET.code=code;NET.status=inGame?'reconnecting':'connecting';updateTopBar();
+  const peer=new Peer();NET.peer=peer;
+  let done=false;
+  const fail=msg=>{if(done||NET.peer!==peer)return;done=true;try{peer.destroy();}catch(e){}
+    if(inGame){NET.status='lost';ui.netBusy='';render();return;}
+    netReset();ui.netBusy='';ui.netErr=msg;ui.screen='friends';updateTopBar();render();};
+  const to=setTimeout(()=>fail(`Couldn't reach lobby ${code}. Check the code, and make sure the host still has the game open.`),15000);
+  peer.on('error',e=>{if(e.type==='peer-unavailable')fail(`No lobby called ${code}. Check the code with the host.`);else if(!NET.conn||!NET.conn.open)fail('Connection problem ('+(e.type||e.message)+'). Try again.');});
+  peer.on('open',()=>{
+    const conn=peer.connect(PEER_PREFIX+code,{reliable:true,serialization:'json'});NET.conn=conn;
+    conn.on('open',()=>{done=true;clearTimeout(to);NET.seenHost=Date.now();send(conn,{t:'hello',name:mpName(),cid:myCid()});
+      clearInterval(NET.timer);NET.timer=setInterval(clientTick,4000);});
+    conn.on('data',m=>{if(NET.conn!==conn)return;NET.seenHost=Date.now();clientMsg(m);});
+    conn.on('close',()=>{if(NET.conn===conn)clientLost();});
+    conn.on('error',()=>{if(NET.conn===conn)clientLost();});
+  });
+}
+function clientTick(){if(NET.role==='client'&&NET.conn&&Date.now()-NET.seenHost>16000)clientLost();}
+function clientLost(){
+  if(NET.role!=='client'||NET.status==='closed'||NET.status==='lost')return;
+  clearInterval(NET.timer);
+  if(G.phase==='setup'){const c=NET.code;netReset();ui.screen='friends';ui.code=c;ui.netErr='Lost the connection to the lobby. Join again to get back in.';updateTopBar();render();return;}
+  NET.status='lost';pending=null;render();
+}
+NET.chain=Promise.resolve();
+function clientMsg(m){
+  if(!m||typeof m!=='object')return;
+  if(m.t==='ping'){send(NET.conn,{t:'pong'});return;}
+  if(m.t==='err'){const c=NET.code;NET.status='closed';netReset();ui.screen='friends';ui.code=c;ui.netBusy='';ui.netErr=m.msg;updateTopBar();render();return;}
+  if(m.t==='welcome'){NET.hostName=m.host;ui.netBusy='';if(NET.status!=='game'){NET.status=G.phase==='setup'?'lobby':'game';}if(NET.status==='lobby')ui.screen='lobby';render();return;}
+  if(m.t==='lobby'){NET.lobby=m;NET.hostName=m.host;
+    if(G.phase!=='setup'){RUN++;pending=null;G.phase='setup';G.players=[];G.log=[];G.waitingOn=[];}
+    NET.status='lobby';ui.screen='lobby';render();return;}
+  if(m.t==='closed'){NET.status='closed';pending=null;clearInterval(NET.timer);render();return;}
+  if(m.t==='start'){NET.status='game';return;}
+  // Table updates and turn requests play out in order, so animations finish before the next change shows.
+  NET.chain=NET.chain.then(()=>m.t==='snap'?applySnap(m):m.t==='ask'?clientAsk(m):null).catch(e=>{if(e!==ABORT)console.error(e);});
+}
+const wait=ms=>new Promise(r=>setTimeout(r,G.instant?0:ms));
+async function applySnap(s){
+  NET.status='game';
+  const id=RUN;
+  const prev={phase:G.phase,handNo:G.handNo,trickNo:G.trickNo,tw:G.trickWinner,suit:G.suitPile.length,trick:G.trick.length,had:G.players.length>0};
+  const anim=prev.had&&animOK()&&!document.hidden;
+  if(anim&&s.handNo===prev.handNo){
+    if(prev.tw!=null&&s.trickNo!==prev.trickNo){sweepTrick(prev.tw);await wait(420);}
+    if((prev.phase==='bidding'||prev.phase==='trump')&&s.phase==='play'&&G.suitPile.length){sweepSuiting();await wait(450);}
+  }
+  if(id!==RUN)return;
+  // A move this player already made is settled once the table shows it.
+  for(const k of ['n','dealer','phase','handNo','trump','suitor','firstBidder','suitHigh','suitHighP','suitPile','trick','trickNo','trickSize','trickWinner','turn','played','log','waitingOn'])G[k]=s[k];
+  G.me=s.me;
+  G.players=s.players.map((q,i)=>Object.assign({},q,{hand:i===s.me?s.hand:Array.from({length:q.count},()=>({s:'X',r:0}))}));
+  G.winner=s.winner!=null?G.players[s.winner]:null;
+  if(s.handNo===prev.handNo){
+    if(s.suitPile.length>prev.suit){const x=s.suitPile[s.suitPile.length-1];G.anim={p:x.p,from:x.p===G.me?ui.fromRect:null};}
+    else if(s.phase==='play'&&s.trick.length&&(s.trick.length>prev.trick||s.trickNo!==prev.trickNo)){const x=s.trick[s.trick.length-1];G.anim={p:x.p,from:x.p===G.me?ui.fromRect:null};}
+  }
+  if(s.handNo!==prev.handNo&&s.phase==='suiting'&&animOK()&&!document.hidden&&!s.suitPile.length){
+    try{await dealAnimation();}catch(e){if(e!==ABORT)throw e;}
+    return;
+  }
+  if(!animOK())G.anim=null;
+  render();
+}
+function clientAsk(m){
+  const me=G.players[G.me];if(!me)return;
+  const legal=m.legal?m.legal.map(k=>findCard(me.hand,k)).filter(Boolean):null;
+  pending={type:m.type,legal,opts:m.opts,max:m.max,resolve:v=>{
+    const out=(m.type==='suit'||m.type==='play')?keyOf(v):v;
+    send(NET.conn,{t:'answer',id:m.id,v:out});
+    // Keep showing the table as it was until the host confirms the move.
+  }};
+  render();onYourTurn();
+}
+function leaveNet(){
+  if(NET.role==='host'){for(const cid in NET.conns)send(NET.conns[cid],{t:'closed'});}
+  else if(NET.role==='client')send(NET.conn,{t:'leave'});
+  const r=NET.role;
+  netReset(400);goSetup(r?'friends':'solo');
+}
+// The engine asks a friend's browser for a move and waits for the answer (or a bot, if they drop).
+const netApi={
+  askRemote(i,type,extra){
+    const id=RUN;
+    return new Promise(res=>{
+      const w={id:++NET.seq,type,extra,resolve:res};
+      NET.waits[i]=w;
+      if(!G.players[i].connected){delete NET.waits[i];setTimeout(()=>res(botAnswer(i,w)),0);return;}
+      sendAsk(i);
+    }).then(v=>{if(id!==RUN)throw ABORT;return v;});
+  },
+  broadcast(){if(NET.role==='host'&&NET.status==='game'&&!NET.bq){NET.bq=true;queueMicrotask(flushBroadcast);}}
+};
+Object.assign(NET,netApi);
+
+// ---------- Screens ----------
+function screenTabs(){
+  return `<div class="seg tabs" role="tablist" style="margin-bottom:14px"><button type="button" role="tab" data-screen="solo" aria-pressed="${ui.screen==='solo'}">Solo vs bots</button><button type="button" role="tab" data-screen="friends" aria-pressed="${ui.screen==='friends'}">Play with friends</button></div>`;
+}
+function friendsScreen(){
+  const busy=ui.netBusy?`<p class="note" style="color:var(--brass)">${esc(ui.netBusy)}</p>`:'';
+  const err=ui.netErr?`<p class="note" style="color:var(--bad)">${esc(ui.netErr)}</p>`:'';
+  return `${screenTabs()}<h2>Play with friends</h2><p>One person opens a lobby and shares the code. Everyone else joins with it. The host picks how many bots fill the other seats.</p>
+    <label class="field" for="pname"><span>Your name</span><input type="text" id="pname" maxlength="20" placeholder="Your name" value="${esc(ui.name)}" autocomplete="nickname"></label>
+    <div class="field"><span>Start a table</span><div class="row"><button class="btn primary" type="button" data-act="host" ${ui.netBusy?'disabled':''}>Create a lobby</button></div></div>
+    <div class="field"><span>Join a table</span><div class="row"><input type="text" id="jcode" maxlength="4" placeholder="Code" value="${esc(ui.code)}" autocomplete="off" autocapitalize="characters" spellcheck="false" style="width:7.5em;text-transform:uppercase;letter-spacing:.15em;font-weight:700"><button class="btn" type="button" data-act="join" ${ui.netBusy?'disabled':''}>Join</button></div></div>
+    ${busy}${err}`;
+}
+function lobbyScreen(){
+  const host=NET.role==='host';
+  const L=host?lobbyMsg():NET.lobby;
+  if(!L)return `<h2>Joining…</h2><p>Connecting to the lobby.</p><button class="btn" type="button" data-act="leave">Cancel</button>`;
+  const link=location.origin+location.pathname+'?join='+L.code;
+  const total=L.humans.length+L.bots;
+  const myName=host?L.humans[0]:null;
+  const people=L.humans.map((n,k)=>`<li><b>${esc(n)}</b>${k===0?' <span class="chip ghost">Host</span>':''}</li>`).join('');
+  const bots=L.bots?`<li class="note">${L.bots} bot${L.bots>1?'s':''}</li>`:'';
+  let botCtl='';
+  if(host){
+    let seg='';const h=L.humans.length;
+    for(let k=0;k<=7-h;k++)seg+=`<button type="button" data-bots="${k}" aria-pressed="${L.bots===k}" ${h+k<3?'disabled':''}>${k}</button>`;
+    botCtl=`<div class="field"><span>Bots</span><div class="seg">${seg}</div><small class="note">${total} at the table. Games need 3 to 7 players.</small></div>`;
+  }
+  const mode=`<div class="field"><span>Your mode</span><div class="seg"><button type="button" data-gm="learning" aria-pressed="${G.mode==='learning'}">Learning</button><button type="button" data-gm="playing" aria-pressed="${G.mode==='playing'}">Playing</button></div><small class="note">Each person picks their own. Learning shows card labels and tips on your screen only.</small></div>`;
+  const go=host?`<button class="btn primary" type="button" data-act="mpstart" ${total<3?'disabled':''}>Deal us in</button>`:`<p class="note">Waiting for ${esc(L.host)} to start the game.</p>`;
+  return `<h2>Lobby <span class="code">${esc(L.code)}</span></h2>
+    <p>${host?'Friends open this site, tap Play with friends, and enter the code. Or send them the link.':'You are in. The host picks the bots and starts the game.'}</p>
+    ${host?`<div class="row" style="margin-bottom:14px"><input type="text" readonly value="${esc(link)}" id="jlink" style="flex:1;min-width:0"><button class="btn" type="button" data-act="copylink">${ui.copied?'Copied':'Copy link'}</button></div>`:''}
+    <div class="field"><span>At the table</span><ul class="plist">${people}${bots}</ul></div>
+    ${botCtl}${mode}
+    <div class="row">${go}<button class="btn" type="button" data-act="leave">Leave</button></div>`;
+}
+// Returns modal HTML for network screens, '' to hide the modal, or null to fall through to the normal screens.
+function netModal(){
+  if(NET.role==='client'&&NET.status==='closed')return `<h2>The host closed the table</h2><p>${esc(NET.hostName||'The host')} left, so this game is over.</p><button class="btn primary" type="button" data-act="leave">OK</button>`;
+  if(NET.role==='client'&&(NET.status==='lost'||NET.status==='reconnecting'))return `<h2>Connection lost</h2><p>${NET.status==='reconnecting'?'Reconnecting to the table…':'You dropped off the table. A bot is playing your seat until you get back.'}</p><div class="row"><button class="btn primary" type="button" data-act="rejoin" ${NET.status==='reconnecting'?'disabled':''}>Reconnect</button><button class="btn" type="button" data-act="leave">Leave</button></div>`;
+  if(G.phase==='setup')return lobbyScreen();
+  return null;
+}
+
 function showLab(){const on=location.hash==='#lab';$('lab').hidden=!on;if(on)$('lab').scrollIntoView({block:'nearest'});}
 function boot(){
   showLab();window.addEventListener('hashchange',showLab);
   $('lab-instant').addEventListener('change',e=>{G.instant=e.target.checked;});
   $('lab-auto').addEventListener('change',e=>{ui.autoSeat=e.target.checked;onYourTurn();});
   $('speed').value=String(G.speed);
-  if(!$('speed').value)$('speed').value='700';
+  if(!$('speed').value)$('speed').value=G.mode==='learning'?'2000':'1200';
   G.speed=+$('speed').value;
   setModeButtons();
   // If the page sat in the background for a while (common in phone apps that keep pages alive),
@@ -1046,16 +1434,32 @@ function boot(){
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){hiddenAt=Date.now();return;}
     const active=G.players.length&&G.phase!=='setup'&&G.phase!=='over';
-    if(active&&hiddenAt&&Date.now()-hiddenAt>45000){ui.away=true;render();}
+    if(active&&!NET.role&&hiddenAt&&Date.now()-hiddenAt>45000){ui.away=true;render();}
   });
   $('speed').addEventListener('change',e=>{G.speed=+e.target.value;savePrefs();});
-  $('newgame').addEventListener('click',()=>{ui.away=false;RUN++;pending=null;G.phase='setup';G.players=[];G.suitor=null;G.trump=null;G.log=[];render();});
-  document.addEventListener('input',e=>{if(e.target.id==='pname'){ui.name=e.target.value;savePrefs();}if(e.target.id==='mypitch')ui.pitch=e.target.value;});
+  $('newgame').addEventListener('click',()=>{
+    if(NET.role){if(NET.role==='host'&&G.phase!=='setup'&&G.phase!=='over'&&!confirm('Leave and end the game for everyone at the table?'))return;leaveNet();return;}
+    ui.away=false;RUN++;pending=null;G.phase='setup';G.players=[];G.suitor=null;G.trump=null;G.log=[];render();});
+  document.addEventListener('input',e=>{if(e.target.id==='pname'){ui.name=e.target.value;savePrefs();}if(e.target.id==='mypitch')ui.pitch=e.target.value;if(e.target.id==='jcode'){ui.code=e.target.value.toUpperCase();}});
+  document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='jcode'){e.preventDefault();joinLobby(ui.code);}});
+  // A shared link (?join=ABCD) opens straight to the join screen with the code filled in.
+  try{const j=new URLSearchParams(location.search).get('join');if(j){ui.screen='friends';ui.code=j.toUpperCase().slice(0,4);}}catch(e){}
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     const d=b.dataset;
     if(d.gm){G.mode=d.gm;G.speed=d.gm==='learning'?2000:1200;$('speed').value=String(G.speed);setModeButtons();savePrefs();render();return;}
     if(d.act==='resume'){ui.away=false;render();return;}
+    if(d.screen){ui.screen=d.screen;ui.netErr='';render();return;}
+    if(d.act==='host'){ui.name=($('pname')||{}).value||ui.name;savePrefs();createLobby();return;}
+    if(d.act==='join'){ui.name=($('pname')||{}).value||ui.name;ui.code=(($('jcode')||{}).value||ui.code).toUpperCase();savePrefs();joinLobby(ui.code);return;}
+    if(d.act==='leave'){leaveNet();return;}
+    if(d.act==='rejoin'){joinLobby(NET.code,true);return;}
+    if(d.act==='mpstart'&&NET.role==='host'){hostStart();return;}
+    if(d.act==='tolobby'&&NET.role==='host'){hostToLobby();return;}
+    if(d.act==='again'&&NET.role==='host'){hostAgain();return;}
+    if(d.bots!=null&&NET.role==='host'){NET.lobby.bots=+d.bots;hostBroadcastLobby();return;}
+    if(d.act==='copylink'){const v=($('jlink')||{}).value||'';const done=()=>{ui.copied=true;$('sheet').dataset.key='';render();setTimeout(()=>{ui.copied=false;$('sheet').dataset.key='';render();},1500);};
+      try{navigator.clipboard.writeText(v).then(done,()=>{$('jlink').select();});}catch(e){$('jlink').select();}return;}
     if(d.np){ui.players=+d.np;savePrefs();$('sheet').dataset.key='';render();return;}
     if(d.act==='start'){ui.name=($('pname')||{}).value||ui.name;savePrefs();ui.pitch='';startGame({n:ui.players,name:ui.name});return;}
     if(d.act==='again'){ui.pitch='';startGame({n:ui.players,name:ui.name});return;}
@@ -1069,7 +1473,7 @@ function boot(){
     if(d.mode&&pt==='bid'){ui.mode=d.mode;render();return;}
     if(d.act==='bid'&&pt==='bid'){answer({bid:ui.bid,mode:ui.mode});ui.bid=null;return;}
     if(d.card&&(pt==='suit'||pt==='play')){
-      const me=G.players.find(p=>p.human);const c=findCard(me.hand,d.card);
+      const me=G.players[G.me];const c=findCard(me.hand,d.card);
       if(!c)return;
       if(pending.legal.some(x=>sameCard(x,c))){ui.nudge='';ui.fromRect=b.getBoundingClientRect();answer(c);}
       else{ui.nudge=pt==='suit'?(suitBidValue(c)===null?'Only clubs and Jacks can be bid.':'That card can\'t beat the current bid.'):'You have to follow suit.';render();const el=document.querySelector(`#hand [data-card="${d.card}"]`);if(el)el.classList.add('shake');}
